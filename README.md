@@ -2,21 +2,18 @@
 
 公開一次資料の収集基盤。GitHubはコードと一時成果物、Google Driveは原典保管庫。
 
-## 初回疎通
+## 運用
 
-1. rcloneをブラウザーが使える端末に導入し、`rclone config`を実行。
-2. 新規remote名は `atena`、種類は Google Drive、OAuth scope は `drive.file`（アプリが作成・許可されたファイルへのアクセス）。サービスアカウントは使わず、ブラウザーで本人認証する。
-3. `rclone config show atena`で表示する設定を、GitHub ActionsのリポジトリSecret `RCLONE_CONFIG` に直接登録する。認証情報をチャット・コミット・ログに掲載しない。
-4. Actions > NIST archive - smoke test > Run workflow > upload_to_drive を有効にして実行する。
-5. rcloneが Google Drive の `ATENA-ARCHIVE/NIST` を作成し、CSF 2.0 PDFとSHA-256ファイルをコピー・照合する。先に異なるOAuthアプリで同名フォルダを作るとdrive.fileから見えないことがある。
-6. DriveのフォルダをATENAプロジェクトのソースとして登録する（手動）。
+1. Actions > NIST bulk archive > Run workflow を実行（ワークフロー変更時にも実行）。
+2. NIST公式のPDFを取得し、取得元URL・サイズ・SHA-256・取得結果を download-report.json に記録する。全件成功しなくても取得済み資料と報告をartifactに保存する。
+3. ChatGPTの既存GitHub連携でartifactを取得・展開し、Google Drive連携で ATENA-ARCHIVE/NIST に個別PDFを保存する。rclone認証は不要。
+4. 保存済み資料のハッシュを照合し、重複・異版は上書きしない。研究用旧版は区別する。
+5. DriveフォルダをATENAプロジェクトのソースに登録する（ユーザー操作）。
 
 ## 初期安全設計
 
 - 公開資料のみ。私有・有償資料、認証情報、DriveフォルダIDはコミットしない。
-- 手動実行かつmainの場合のみDriveへの書き込みを許可。
-- copy + immutable。削除、同期、既存原典の上書きは行わない。
-- 初回は1件で疎通。43件の一括収集、版管理、定期実行は疎通後に追加する。
+- 取得する版は固定指定。最新版の個別確認は別途行う。
+- 収集からDrive転送までの定期自動化は未実装。
+- rcloneを利用した初期疎通ワークフローはオプションとして残すが、新規OAuth設定は通常不要。
 - GitHub Actionsは公開リポジトリなので、私有資料は一時成果物にも含めない。
-
-公式手順: https://rclone.org/drive/ / https://rclone.org/remote_setup/
