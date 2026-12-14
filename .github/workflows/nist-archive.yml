@@ -1,0 +1,80 @@
+name: NIST archive - smoke test
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nist-archive.yml'
+  workflow_dispatch:
+    inputs:
+      upload_to_drive:
+        description: 'Upload the verified PDF to Google Drive (requires RCLONE_CONFIG)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: atena-nist-archive
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch official NIST CSF 2.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out/NIST
+          curl --fail --silent --show-error --retry 3 --connect-timeout 20 --max-time 120 --proto '=https' --proto-redir '=https' \
+            'https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf' \
+            -o out/NIST/NIST.CSWP.29.pdf
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p = Path('out/NIST/NIST.CSWP.29.pdf')
+          b = p.read_bytes()
+          if not b.startswith(b'%PDF-') or b'%%EOF' not in b[-4096:]:
+              raise SystemExit('Invalid or incomplete PDF')
+          digest = hashlib.sha256(b).hexdigest()
+          p.with_suffix('.pdf.sha256').write_text(f'{digest}  {p.name}\n')
+          print(f'PDF verified: {len(b)} bytes; SHA-256: {digest}')
+          PY
+      - name: Save temporary public-source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-NIST-smoke
+          path: out/NIST/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install rclone
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_to_drive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rclone
+      - name: Copy and verify on Google Drive
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_to_drive
+        shell: bash
+        env:
+          RCLONE_CONFIG_TEXT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RCLONE_CONFIG_TEXT" ]; then
+            echo 'RCLONE_CONFIG secret is missing.'
+            exit 1
+          fi
+          umask 077
+          cfg="$(mktemp)"
+          trap 'rm -f "$cfg"' EXIT
+          printf '%s\n' "$RCLONE_CONFIG_TEXT" > "$cfg"
+          unset RCLONE_CONFIG_TEXT
+          python3 - "$cfg" <<'PY'
+          import configparser, sys
+          c = configparser.ConfigParser(interpolation=None)
+          c.read(sys.argv[1])
+          if not c.has_section('atena') or c.get('atena','type',fallback='') != 'drive' or c.get('atena','scope',fallback='') != 'drive.file':
+              raise SystemExit('Expected [atena] Google Drive remote with drive.file scope')
+          PY
+          rclone --config "$cfg" copy out/NIST atena:ATENA-ARCHIVE/NIST --immutable --retries 3
+          rclone --config "$cfg" check out/NIST atena:ATENA-ARCHIVE/NIST --one-way
