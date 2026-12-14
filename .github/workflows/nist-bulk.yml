@@ -1,0 +1,79 @@
+name: NIST bulk archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nist-bulk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atena-nist-bulk
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Fetch selected original PDFs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures as cf
+          import datetime, hashlib, json, pathlib, re, time
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlparse
+          groups = {
+              '01_governance': 'CSWP.29 SP.800-53r5 SP.800-53Ar5 SP.800-53B SP.1301 SP.1303 SP.1347',
+              '02_risk': 'SP.800-30r1 SP.800-39 SP.800-37r2 SP.800-55v1 SP.800-55v2 IR.8286r1 IR.8286Ar1 IR.8286B-upd1 IR.8286Cr1 IR.8286D-upd1 SP.800-161r1-upd1 SP.800-18r2',
+              '03_incident': 'SP.800-61r3 SP.800-184 SP.800-34r1 SP.800-84 SP.800-86 SP.800-92 SP.800-160v2r1',
+              '04_technical': 'SP.800-40r4 SP.800-115 SP.800-128 SP.800-137 SP.800-137A SP.800-41r1 SP.800-63-4 SP.800-88r2 SP.800-207 SP.800-207A SP.800-218 SP.800-50r1',
+              '05_ai': 'AI.100-1 AI.600-1 AI.100-2e2025 SP.800-218A',
+              '90_historical': 'SP.800-61r2'
+          }
+          dirs = {'SP':'SpecialPublications','IR':'ir','AI':'ai','CSWP':'CSWP'}
+          root = pathlib.Path('out')
+          root.mkdir(exist_ok=True)
+          rows = [(cat, 'NIST.'+i) for cat, ids in groups.items() for i in ids.split()]
+          def fetch(row):
+              cat, ident = row
+              doi = 'https://doi.org/10.6028/'+ident
+              direct = 'https://nvlpubs.nist.gov/nistpubs/'+dirs[ident.split('.')[1]]+'/'+ident+'.pdf'
+              record = dict(id=ident, category=cat, doi=doi, requested_version_status='historical' if cat=='90_historical' else 'not_individually_verified_current', status='failed', errors=[])
+              for url in (direct, doi):
+                  for attempt in range(2):
+                      try:
+                          req = Request(url, headers={'User-Agent':'ATENA-public-research/1.0','Accept':'application/pdf,*/*;q=0.1'})
+                          with urlopen(req, timeout=35) as r:
+                              final = r.geturl()
+                              u = urlparse(final)
+                              if u.scheme != 'https' or not (u.hostname=='nist.gov' or (u.hostname or '').endswith('.nist.gov')):
+                                  raise ValueError('Non-NIST final host')
+                              data = r.read(80*1024*1024+1)
+                          if len(data)>80*1024*1024 or not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]:
+                              raise ValueError('Invalid PDF or size exceeds limit')
+                          path = root/cat/(ident+'.pdf')
+                          path.parent.mkdir(parents=True, exist_ok=True)
+                          path.write_bytes(data)
+                          record.update(status='ok',source_url=final,path=str(path.relative_to(root)),bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+                          print('OK',ident,len(data),flush=True)
+                          return record
+                      except Exception as e:
+                          record['errors'].append(str(e))
+                          if attempt==0: time.sleep(2)
+              print('FAILED',ident,flush=True)
+              return record
+          with cf.ThreadPoolExecutor(max_workers=4) as pool:
+              result=list(pool.map(fetch,rows))
+          (root/'download-report.json').write_text(json.dumps(result,indent=2)+'\n')
+          ok=sum(r['status']=='ok' for r in result)
+          print(f'{ok}/{len(result)} PDFs obtained',flush=True)
+          if ok != len(result): raise SystemExit(1)
+          PY
+      - name: Upload collected originals and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-NIST-bulk
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
