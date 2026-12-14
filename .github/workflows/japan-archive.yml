@@ -1,0 +1,77 @@
+name: Japan primary sources
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/japan-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Collect official publications
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, datetime, hashlib, json, pathlib, re, zipfile, io
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlparse, urljoin, unquote
+          from html.parser import HTMLParser
+          rows=json.loads('''[["METI","cyber-management-v3.pdf","https://www.meti.go.jp/press/2022/03/20230324002/20230324002-1.pdf","サイバーセキュリティ経営ガイドライン Ver3.0"],["METI","system-audit-2023.pdf","https://www.meti.go.jp/policy/netsecurity/sys-kansa/sys-kansa-2023r.pdf","システム監査基準（令和5年）"],["METI","system-management-2023.pdf","https://www.meti.go.jp/policy/netsecurity/sys-kansa/sys-kanri-2023.pdf","システム管理基準（令和5年）"],["METI","IS-audit-R7.pdf","https://www.meti.go.jp/policy/netsecurity/is-kansa/IS_Audit_Annex11.pdf","情報セキュリティ監査基準（令和7年）"],["METI","IS-management-R7.pdf","https://www.meti.go.jp/policy/netsecurity/is-kansa/IS_Management_Standard_R7.pdf","情報セキュリティ管理基準（令和7年）"],["METI","IS-management-usage-guide.pdf","https://www.meti.go.jp/policy/netsecurity/is-kansa/katuyouguideline.pdf","情報セキュリティ管理基準活用ガイドライン"],["METI","CPSF-v1.0.pdf","https://www.meti.go.jp/policy/netsecurity/wg1/CPSF_ver1.0.pdf","サイバー・フィジカル・セキュリティ対策フレームワーク"],["METI","SCS-policy-20260327.pdf","https://www.meti.go.jp/press/2025/03/20260327001/20260327001-br.pdf","SCS評価制度構築方針"],["IPA","csm-practice-v4.pdf","https://www.ipa.go.jp/security/economics/hjuojm00000044dc-att/cms_practice_v4_1.pdf","経営ガイドライン実践プラクティス集 第4版"],["IPA","sme-guideline-v4.0.pdf","https://www.ipa.go.jp/security/guide/sme/ug65p90000019cbk-att/sme_guideline_v4.0.pdf","中小企業の情報セキュリティ対策ガイドライン 第4.0版"],["IPA","sme-self-check-v4.0.pdf","https://www.ipa.go.jp/security/guide/sme/ug65p90000019cbk-att/sme_guideline_v4.0_app_3.pdf","情報セキュリティ自社診断"],["IPA","sme-cloud-v4.0.pdf","https://www.ipa.go.jp/security/guide/sme/ug65p90000019cbk-att/sme_guideline_v4.0_app_7.pdf","クラウドサービス安全利用の手引き"],["IPA","sme-incident-v4.0.pdf","https://www.ipa.go.jp/security/guide/sme/ug65p90000019cbk-att/sme_guideline_v4.0_app_8.pdf","セキュリティインシデント対応の手引き"],["IPA","OT-risk-analysis-202604.pdf","https://www.ipa.go.jp/security/controlsystem/ug65p90000019bkg-att/begoj9000000hpm8.pdf","制御システムのセキュリティリスク分析ガイド 第2版 2026年4月版"],["IPA","SCS-100.pdf","https://www.ipa.go.jp/security/scs/rqr7mi000000ggsi-att/SCS-100.pdf","SCS基本規程"],["IPA","SCS-410-self-assess-guide-v1.0.1.pdf","https://www.ipa.go.jp/security/scs/rcu1hd0000007a2i-att/SCS-410-self-assess-guide-v1.0.1.pdf","SCS自己評価等ガイド"],["IPA","SCS-420-3rdparty-assess-guide-v1.0.1.pdf","https://www.ipa.go.jp/security/scs/rcu1hd0000007a2i-att/SCS-420-3rdparty-assess-guide-v1.0.1.pdf","SCS第三者評価ガイド"]]''')
+          root=pathlib.Path('out')
+          root.mkdir(exist_ok=True)
+          report=[]
+          def get(url):
+              req=Request(url,headers={'User-Agent':'ATENA-public-research/1.0'})
+              with urlopen(req,timeout=45) as r:
+                  final=r.geturl()
+                  u=urlparse(final)
+                  if u.scheme!='https' or not any(u.hostname==d or (u.hostname or '').endswith('.'+d) for d in ['meti.go.jp','ipa.go.jp']):
+                      raise ValueError('Unexpected origin')
+                  b=r.read(80*1024*1024+1)
+                  if len(b)>80*1024*1024: raise ValueError('Too large')
+                  return b,final
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=='a' and dict(attrs).get('href'): self.links.append(dict(attrs)['href'])
+          page='https://www.ipa.go.jp/security/scs/requirements-criteria.html'
+          try:
+              b,_=get(page); p=Links(); p.feed(b.decode('utf-8'))
+              existing={r[2] for r in rows}
+              for h in p.links:
+                  u=urljoin(page,h)
+                  n=unquote(urlparse(u).path.split('/')[-1])
+                  if re.match(r'SCS-(400|410|420|430|620)(?:[-_.]|$)',n,re.I) and n.lower().endswith(('.pdf','.xlsx')) and u not in existing:
+                      rows.append(['IPA',n,u,'SCS '+n]); existing.add(u)
+          except Exception as e:
+              report.append({'status':'discovery_failed','url':page,'error':str(e)})
+          def fetch(row):
+              org,name,url,title=row
+              rec={'publisher':org,'file':name,'title':title,'url':url,'status':'failed'}
+              try:
+                  b,final=get(url)
+                  if name.lower().endswith('.pdf'):
+                      if not b.startswith(b'%PDF-') or b'%%EOF' not in b[-4096:]: raise ValueError('Invalid PDF')
+                  else:
+                      with zipfile.ZipFile(io.BytesIO(b)) as z:
+                          if 'xl/workbook.xml' not in z.namelist() or z.testzip(): raise ValueError('Invalid workbook')
+                  path=root/org/name; path.parent.mkdir(exist_ok=True); path.write_bytes(b)
+                  rec.update(status='ok',source_url=final,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: rec['error']=str(e)
+              print(rec['status'],name,flush=True); return rec
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              report.extend(pool.map(fetch,rows))
+          (root/'download-report-japan.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          if any(r['status']!='ok' for r in report): raise SystemExit(1)
+          PY
+      - name: Archive collected files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-METI-IPA
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
