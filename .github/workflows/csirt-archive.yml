@@ -1,0 +1,84 @@
+name: CSIRT primary sources
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/csirt-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Collect public originals from official publication pages
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures as cf, datetime, hashlib, json, pathlib, re, zipfile, io
+          from urllib.request import Request, urlopen
+          from urllib.parse import urljoin, urlparse, unquote, quote
+          from html.parser import HTMLParser
+          pages = {
+            'JPCERT': ['https://www.jpcert.or.jp/csirt_material/'+p+'_phase.html' for p in ('concept','build','operation')]+['https://www.jpcert.or.jp/ics/sirt-for-ics_guide.html','https://www.jpcert.or.jp/research/apt-loganalysis.html','https://www.jpcert.or.jp/research/csirthandbook.html'],
+            'NCA': ['https://www.nca.gr.jp/activity/pub_doc/'+p+'.html' for p in ('csirtstarterkit','_10','drill_manual','first_psirt_maturity_document','first_framework2_1')]
+          }
+          root=pathlib.Path('out'); root.mkdir()
+          class Links(HTMLParser):
+              def __init__(self): super().__init__(); self.links=[]; self.current=None
+              def handle_starttag(self,t,a):
+                  if t=='a' and dict(a).get('href'): self.current=[dict(a)['href'],'']
+              def handle_data(self,d):
+                  if self.current: self.current[1]+=d
+              def handle_endtag(self,t):
+                  if t=='a' and self.current: self.links.append(self.current); self.current=None
+          def get(url):
+              with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as r:
+                  u=urlparse(r.geturl())
+                  if u.scheme!='https' or u.hostname not in ('www.jpcert.or.jp','www.nca.gr.jp','jpcert.or.jp','nca.gr.jp'): raise ValueError('Unexpected origin')
+                  b=r.read(50*1024*1024+1)
+                  if len(b)>50*1024*1024: raise ValueError('Size limit')
+                  return b,r.geturl()
+          rows=[]; seen=set(); report=[]
+          for org,urls in pages.items():
+              for page in urls:
+                  try:
+                      b,_=get(page); p=Links(); p.feed(b.decode('utf-8',errors='replace'))
+                      for href,label in p.links:
+                          u=urljoin(page,href); parsed=urlparse(u); name=unquote(parsed.path.split('/')[-1])
+                          if parsed.hostname not in ('www.jpcert.or.jp','www.nca.gr.jp','jpcert.or.jp','nca.gr.jp') or not name.lower().endswith(('.pdf','.doc','.docx','.xlsx')): continue
+                          if org=='JPCERT' and '/csirt_material/' in page and '/csirt_material/files/' not in parsed.path: continue
+                          if org=='NCA' and '/activity/' not in parsed.path: continue
+                          if org=='NCA' and name=='CSIRTstarterkit.pdf': continue
+                          u=parsed._replace(scheme='https',fragment='',path=quote(unquote(parsed.path),safe='/')).geturl()
+                          if u in seen: continue
+                          seen.add(u); rows.append((org,name,u,page,label.strip()))
+                  except Exception as e: report.append({'status':'discovery_failed','publisher':org,'page':page,'error':str(e)})
+          def fetch(row):
+              org,name,url,page,label=row
+              rec=dict(publisher=org,file=name,url=url,page=page,label=label,status='failed')
+              try:
+                  b,final=get(url)
+                  ext=pathlib.Path(name).suffix.lower()
+                  if ext=='.pdf' and (not b.startswith(b'%PDF-') or b'%%EOF' not in b[-4096:]): raise ValueError('Invalid PDF')
+                  if ext in ('.docx','.xlsx'):
+                      with zipfile.ZipFile(io.BytesIO(b)) as z:
+                          if z.testzip(): raise ValueError('Corrupt ZIP')
+                  if ext=='.doc' and not b.startswith(bytes.fromhex('D0CF11E0A1B11AE1')): raise ValueError('Invalid DOC')
+                  path=root/org/name; path.parent.mkdir(exist_ok=True)
+                  if path.exists(): raise ValueError('Filename collision')
+                  path.write_bytes(b)
+                  rec.update(status='ok',source_url=final,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: rec['error']=str(e)
+              print(rec['status'],name,flush=True); return rec
+          with cf.ThreadPoolExecutor(max_workers=4) as pool: report.extend(pool.map(fetch,rows))
+          (root/'download-report-csirt.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          if not rows or any(r['status']!='ok' for r in report): raise SystemExit(1)
+          PY
+      - name: Archive collected files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-CSIRT
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
