@@ -1,0 +1,52 @@
+name: Government security and continuity archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/government-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Collect selected public originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,zipfile,io
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NCO","https://www.cyber.go.jp/pdf/policy/general/kijyungun-gaiyor7.pdf","統一基準群の概要","規程・ガバナンス","文書体系と位置付けを概説する資料。","規程体系の説明・経営層向け説明"],["NCO","https://www.cyber.go.jp/pdf/policy/general/kihanr7.pdf","政府機関等のサイバーセキュリティ対策のための統一規範","規程・ガバナンス","統一基準群の基本的な規範。","上位方針と責任の設計"],["NCO","https://www.cyber.go.jp/pdf/policy/general/kijyunr7.pdf","政府機関等のサイバーセキュリティ対策のための統一基準（令和7年度版）","規程・ガバナンス","政府機関等の遵守事項を定める基準。","管理基準の策定・ギャップ評価"],["NCO","https://www.cyber.go.jp/pdf/policy/general/guider8_6_01.pdf","政府機関等の対策基準策定のためのガイドライン（表紙～第2部）","規程・ガバナンス","令和7年度版の令和8年6月一部改定。遵守事項に対応する対策例と考え方。","規程体系と組織体制の設計"],["NCO","https://www.cyber.go.jp/pdf/policy/general/guider8_6_02.pdf","政府機関等の対策基準策定のためのガイドライン（第3部～付録）","規程・ガバナンス","令和7年度版の令和8年6月一部改定。遵守事項に対応する対策例と考え方。","管理策・実施手順・評価項目の設計"],["NCO","https://www.cyber.go.jp/pdf/policy/general/rev_pointr8_6.pdf","対策基準策定ガイドラインの一部改定（令和8年6月）のポイント","規程・ガバナンス","ガイドラインの改定内容の概要。","規程改定時の差分確認"],["NCO","https://www.cyber.go.jp/pdf/policy/general/sakutei-manual.pdf","情報セキュリティ関係文書の策定マニュアル（公式掲載資料）","文書整備","対策基準策定に関連するマニュアル。","規程・手順書の作成研究"],["NCO","https://www.cyber.go.jp/pdf/policy/general/R8_AuditManual.pdf","令和8年度 監査マニュアル（公式掲載資料）","監査","政府機関等の監査に関するマニュアル。","監査計画・評価手続の設計"],["NCO","https://www.cyber.go.jp/pdf/policy/general/R0807-kijyun-study.pdf","統一基準群学習資料","教育","統一基準群の文書体系と各部の内容を説明する教材。","担当者教育・基準の理解"],["NCO","https://www.cyber.go.jp/pdf/policy/general/itbcp1-1_r7.pdf","政府機関等における情報システム運用継続計画ガイドライン（第3版）","IT-BCP","非常事態における情報システム運用継続計画の策定を支援する。","対象範囲・復旧計画・訓練の設計"],["NCO","https://www.cyber.go.jp/pdf/policy/general/itbcp1-2_r7.pdf","政府機関等における情報システム運用継続計画ガイドライン 付録（第2版）","IT-BCP","運用継続計画の補足資料。","計画書の具体化・対策検討"],["NCO","https://www.cyber.go.jp/files/reference-guider8_6.xlsx","対策基準策定ガイドライン Excel版","規程・ガバナンス","ガイドラインの参照用Excel資料。","要求事項と対策の横断マッピング"],["NCO","https://www.cyber.go.jp/files/sakutei-manual.docx","対策基準策定関連マニュアル Word版","文書整備","公式掲載の編集可能なマニュアル。","文書作成時の参照"],["NCO","https://www.cyber.go.jp/files/kijyungun-tougour8_6_w.zip","統一基準群 Word版（公式配布ZIP）","規程・ガバナンス","統一基準群のWord版一式。","規程策定研究"],["NCO","https://www.cyber.go.jp/files/renrakuyoshiki.xlsx","重要インフラ 情報連絡様式","CSIRT・報告","情報連絡用の公式様式。","インシデント報告項目の設計"],["NCO","https://www.cyber.go.jp/files/ransom_renraku_yoshiki.xlsx","ランサムウェア被害の報告共通様式","CSIRT・報告","ランサムウェア被害の報告様式。","初動報告項目の整備"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/jyuhurakijun_2026.pdf","重要インフラのサイバーセキュリティ対策のための統一基準","重要インフラ","2026年10月施行の分野横断的な政府施策の基準。","重要インフラの管理態勢・要求事項比較"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/jyuhurakijungaiyou_2026.pdf","重要インフラ統一基準の概要","重要インフラ","重要インフラ統一基準の概要資料。","経営層向け説明"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/koudoukeikaku_20260914.pdf","重要インフラのサイバーセキュリティに係る行動計画","重要インフラ","重要インフラ保護の施策と取組を示す。","管理態勢と官民連携の研究"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/guideline_2026.pdf","重要インフラのサイバーセキュリティに係る安全基準等策定ガイドライン","重要インフラ","所管省庁等による安全基準等の策定を支援する。","業界別安全基準の設計・比較"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/renrakukisairei.pdf","重要インフラ 情報連絡記載例","CSIRT・報告","情報連絡様式の記載例。","報告書作成・教育"],["NCO","https://www.cyber.go.jp/pdf/policy/infra/ransom_renraku_kisairei.pdf","ランサムウェア被害報告 記載例","CSIRT・報告","ランサムウェア報告様式の記載例。","初動報告・訓練"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/guideline202303.pdf","事業継続ガイドライン（令和5年3月）","BCP・BCM","企業の事業継続計画の策定・運用を支援するガイドライン。","BIA・BCP・BCMの設計"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/jirei_231212.pdf","各企業の取組事例","BCP・BCM","企業防災と事業継続強化の事例。","実施方法・顧客提案の参考"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/r7_chousahyou.pdf","令和7年度 企業の事業継続及び防災の取組に関する実態調査 調査票","BCP・BCM","企業の事業継続・防災の取組状況を把握する質問票。","ヒアリング項目設計"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/r7_chosa.pdf","企業の事業継続及び防災の取組に関する実態調査結果（令和8年3月）","BCP・BCM","令和7年度調査の結果。","国内企業の取組状況の比較"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/r7_gaiyou.pdf","企業の事業継続及び防災の取組に関する実態調査結果 概要（令和8年3月）","BCP・BCM","令和7年度調査の概要。","経営層向け説明"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/r6_report.pdf","令和6年度企業の事業継続及び防災に関する調査・検討業務調査結果概要版","BCP・BCM","能登半島地震などに関する企業の被害・事前対策の調査。","災害リスクと対策の検討"],["BOUSAI","https://www.bousai.go.jp/kyoiku/kigyou/pdf/r6_jirei.pdf","防災力を高めるサプライチェーン・地域連携の取組事例集","BCP・BCM","サプライチェーン維持と地域連携の事例。","委託先・取引先を含むBCP設計"],["BOUSAI","https://www.bousai.go.jp/taisaku/chuogyoumukeizoku/pdf/gyoumu_guide_honbun220401.pdf","中央省庁業務継続ガイドライン第3版（首都直下地震対策）","BCP・BCM","中央省庁の業務継続計画策定を支援する。","行政BCPの研究・計画書の構成"]]''')
+          def fetch(row):
+              org,url,title,category,description,use=row
+              name=urlparse(url).path.split('/')[-1]
+              r=dict(publisher=org,file=name,url=url,title=title,category=category,description=description,use=use,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=40) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('www.cyber.go.jp','www.nisc.go.jp','www.bousai.go.jp'): raise ValueError('Unexpected origin')
+                      data=resp.read(80*1024*1024+1)
+                  if len(data)>80*1024*1024: raise ValueError('Size limit')
+                  ext=pathlib.Path(name).suffix.lower()
+                  if ext=='.pdf':
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  else:
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if z.testzip(): raise ValueError('Invalid archive')
+                          if ext=='.xlsx' and 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                          if ext=='.docx' and 'word/document.xml' not in z.namelist(): raise ValueError('Invalid DOCX')
+                  path=root/org/name;path.parent.mkdir(exist_ok=True);path.write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-government.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(sum(r['status']=='ok' for r in report),'of',len(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-GOVERNMENT
+          path: out/
+          retention-days: 7
