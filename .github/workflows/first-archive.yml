@@ -1,0 +1,47 @@
+name: FIRST and SIM3 archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/first-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download selected official public originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          rows=json.loads('''[["FIRST","https://www.first.org/standards/frameworks/csirts/FIRST_CSIRT_Services_Framework_v2.1.0_bugfix1.pdf","CSIRTサービスフレームワーク v2.1","CSIRT","サービス・機能の体系化"],["FIRST","https://www.first.org/standards/frameworks/csirts/FIRST_CSIRT_Services_Framework_v2.1.0_ja.pdf","CSIRTサービスフレームワーク v2.1（日本語）","CSIRT","サービス・機能の体系化"],["FIRST","https://www.first.org/standards/frameworks/csirts/FIRST_CSIRT_Services_Roles_and_Competencies_v_0.9.0.pdf","CSIRTの役割とコンピテンシー v0.9（レビュー版）","CSIRT","役割分担・人材要件"],["FIRST","https://www.first.org/standards/frameworks/csirts/FIRST-services-framework-team-types-v1.2.pdf","サービスフレームワークにおけるチーム類型 v1.2","CSIRT","CSIRT・PSIRT等の役割比較"],["FIRST","https://www.first.org/global/sigs/metrics/Metrics-for-the-CSIRT-Services-Framework-v1.1.pdf","CSIRTサービスフレームワークの測定指標 v1.1","CSIRT","サービスの測定・改善"],["FIRST","https://www.first.org/global/sigs/metrics/Security-Incident-Timing-Metrics_v1.0.pdf","セキュリティインシデントの時間指標 v1.0","CSIRT","対応時間の測定"],["FIRST","https://www.first.org/standards/frameworks/psirts/FIRST_PSIRT_Services_Framework_v1.1.pdf","PSIRTサービスフレームワーク v1.1","PSIRT","製品脆弱性対応体制"],["FIRST","https://www.first.org/standards/frameworks/psirts/FIRST_PSIRT_Services_Framework_v1.0_jp.pdf","PSIRTサービスフレームワーク v1.0（日本語・旧版）","PSIRT","旧版の日本語参照"],["FIRST","https://www.first.org/standards/frameworks/psirts/FIRST_PSIRT_Maturity_Document.pdf","PSIRT成熟度文書","PSIRT","成熟度評価"],["FIRST","https://www.first.org/standards/frameworks/psirts/FIRST_PSIRT_Maturity_Document_ja.pdf","PSIRT成熟度文書（日本語）","PSIRT","成熟度評価"],["FIRST","https://www.first.org/education/FIRST_SIRT_Services_Framework_Version1.0.pdf","SIRTサービスフレームワーク v1.0","CSIRT","対応サービスの体系化"],["FIRST","https://www.first.org/resources/guides/Establishing-CSIRT-v1.2.pdf","CSIRT設立ガイド v1.2","CSIRT","構築手順の研究"],["FIRST","https://www.first.org/cvss/v4-0/cvss-v40-specification.pdf","CVSS v4.0 仕様書","脆弱性管理","深刻度評価"],["FIRST","https://www.first.org/cvss/v4-0/cvss-v40-user-guide.pdf","CVSS v4.0 ユーザーガイド","脆弱性管理","採点の解釈"],["FIRST","https://www.first.org/cvss/v4-0/cvss-v40-examples.pdf","CVSS v4.0 事例集","脆弱性管理","採点事例の検証"],["FIRST","https://www.first.org/cvss/v4-0/cvss-v40-implementation-guide.pdf","CVSS v4.0 利用者向け実装ガイド","脆弱性管理","環境・脅威を考慮した評価"],["FIRST","https://www.first.org/cvss/v3-1/cvss-v31-specification_r1.pdf","CVSS v3.1 仕様書（旧版）","脆弱性管理","既存スコアの解釈"],["FIRST","https://www.first.org/tlp/docs/tlp-a4.pdf","TLP v2.0 英語版","情報共有","情報共有範囲の定義"],["FIRST","https://www.first.org/tlp/docs/v2/tlp-v2_ja.pdf","TLP v2.0 日本語版","情報共有","情報共有範囲の定義"],["OCF","https://opencsirt.org/wp-content/uploads/2023/11/SIM3_v2_interim_standard.pdf","SIM3 v2 interim","成熟度評価","CSIRT成熟度の評価"],["FIRST","https://www.first.org/epss/how-it-works","EPSS モデルの仕組み","脆弱性管理","悪用可能性に基づく優先順位付け"],["FIRST","https://www.first.org/epss/using-epss","EPSS 活用方法","脆弱性管理","悪用可能性に基づく優先順位付け"],["FIRST","https://www.first.org/epss/data","EPSS データ取得方法・版履歴","脆弱性管理","悪用可能性に基づく優先順位付け"],["FIRST","https://www.first.org/epss/faq","EPSS FAQ","脆弱性管理","悪用可能性に基づく優先順位付け"],["FIRST","https://www.first.org/epss/why-epss","EPSSの背景","脆弱性管理","悪用可能性に基づく優先順位付け"]]''')
+          root=pathlib.Path('out');root.mkdir()
+          def fetch(row):
+              org,url,title,category,use=row
+              name=urlparse(url).path.split('/')[-1]
+              if '/epss/' in url: name='EPSS-'+name+'.html'
+              r=dict(publisher=org,url=url,file=name,title=title,category=category,use=use,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('www.first.org','first.org','opencsirt.org','www.opencsirt.org'): raise ValueError('Unexpected origin')
+                      data=resp.read(60*1024*1024+1)
+                  if len(data)>60*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif b'<html' not in data.lower() or b'EPSS' not in data: raise ValueError('Unexpected HTML')
+                  path=root/org/name;path.parent.mkdir(exist_ok=True);path.write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-first.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-FIRST
+          path: out/
+          retention-days: 7
