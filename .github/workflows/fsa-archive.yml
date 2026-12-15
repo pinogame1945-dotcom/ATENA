@@ -1,0 +1,96 @@
+name: FSA primary sources
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fsa-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Collect financial security publications
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures as cf, datetime, hashlib, json, pathlib, re
+          from urllib.request import Request, urlopen
+          from urllib.parse import urljoin, urlparse, unquote
+          from html.parser import HTMLParser
+          base='https://www.fsa.go.jp'
+          pages=[
+          ('IT-resilience-2026','/news/r8/sonota/20260730/20260730.html'),
+          ('IT-resilience-2025','/news/r6/sonota/20250630-2/20250630.html'),
+          ('system-failures-2024','/news/r5/sonota/20240626/20240626.html'),
+          ('CSSA-2023','/news/r5/cyber/20240423.html'),
+          ('CSSA-2022','/news/r4/cyber/20230418.html'),
+          ('third-party-2026','/common/about/research/20260403/20260403.html'),
+          ('third-party-2023','/common/about/research/20231220/20231220.html'),
+          ('cloud-2019','/common/about/research/20190611-2.html'),
+          ('Delta-Wall-2026','/news/r8/sonota/20261005/deltawall2026.html'),
+          ('AI-security-2026','/news/r8/sonota/20261215_2/20261215_2.html'),
+          ('operational-resilience','/news/r4/ginkou/20230427.html'),
+          ('cyber-guideline-amendment','/news/r7/sonota/20250704/20250704.html')]
+          root=pathlib.Path('out'); root.mkdir()
+          def get(url):
+              with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as r:
+                  if urlparse(r.geturl()).hostname not in ('www.fsa.go.jp','fsa.go.jp'): raise ValueError('Non-FSA source')
+                  b=r.read(60*1024*1024+1)
+                  if len(b)>60*1024*1024: raise ValueError('Too large')
+                  return b,r.geturl()
+          class Links(HTMLParser):
+              def __init__(self): super().__init__(); self.links=[]; self.a=None
+              def handle_starttag(self,t,a):
+                  if t=='a' and dict(a).get('href'): self.a=[dict(a)['href'],'']
+              def handle_data(self,d):
+                  if self.a: self.a[1]+=d
+              def handle_endtag(self,t):
+                  if t=='a' and self.a: self.links.append(self.a); self.a=None
+          def links(page):
+              b,_=get(page); p=Links(); p.feed(b.decode('utf-8',errors='replace'))
+              return [(urljoin(page,h),re.sub(r'\s+',' ',t).strip()) for h,t in p.links]
+          rows=[('cyber-guideline','cybersecurity_guideline.pdf',base+'/common/law/cybersecurity_guideline.pdf','金融分野におけるサイバーセキュリティに関するガイドライン',base+'/policy/cybersecurity/')]
+          seen={rows[0][2]}; report=[]
+          def add(cat,page,u,t):
+              if urlparse(u).hostname not in ('www.fsa.go.jp','fsa.go.jp') or not urlparse(u).path.lower().endswith('.pdf') or u in seen: return
+              seen.add(u); name=cat+'_'+unquote(urlparse(u).path.split('/')[-1]); rows.append((cat,name,u,t,page))
+          for cat,rel in pages:
+              page=base+rel
+              try:
+                  before=len(rows)
+                  for u,t in links(page):
+                      if t and '/common/' not in urlparse(u).path or (t and 'pdf' in urlparse(u).path.lower()):
+                          if '英訳' not in t and '英語版' not in t: add(cat,page,u,t)
+                  if len(rows)==before: report.append(dict(category=cat,page=page,status='no_new_pdf'))
+              except Exception as e: report.append(dict(category=cat,page=page,status='discovery_failed',error=str(e)))
+          for cat,rel in [('IT-governance','/common/law/houshin.html'),('supervisory','/common/law/guide.html'),('cyber-policy','/policy/cybersecurity/index.html')]:
+              page=base+rel
+              try:
+                  for u,t in links(page):
+                      path=urlparse(u).path.lower()
+                      if cat=='IT-governance' and ('ITガバナンス' in t or 'ＩＴガバナンス' in t or 'オペレーショナル・レジリエンス' in t): add(cat,page,u,t)
+                      elif cat=='supervisory' and any('/guide/'+p+'/' in path for p in ('city','chusho','kinsa','hoken','kinyushohin','roukin','shinkin','kyoudou')) and ('pdf版' in t.lower() or '本文' in t): add(cat,page,u,t)
+                      elif cat=='cyber-policy' and ('取組方針' in t or '強化方針' in t): add(cat,page,u,t)
+              except Exception as e: report.append(dict(category=cat,page=page,status='discovery_failed',error=str(e)))
+          def fetch(row):
+              cat,name,url,title,page=row
+              rec=dict(category=cat,file=name,url=url,title=title,page=page,status='failed')
+              try:
+                  b,final=get(url)
+                  if not b.startswith(b'%PDF-') or b'%%EOF' not in b[-4096:]: raise ValueError('Invalid PDF')
+                  (root/name).write_bytes(b)
+                  rec.update(status='ok',source_url=final,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: rec['error']=str(e)
+              print(rec['status'],name,flush=True); return rec
+          with cf.ThreadPoolExecutor(max_workers=4) as pool: report.extend(pool.map(fetch,rows))
+          (root/'download-report-fsa.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print('Collected',sum(r['status']=='ok' for r in report),'of',len(rows))
+          PY
+      - name: Archive originals and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-FSA
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
