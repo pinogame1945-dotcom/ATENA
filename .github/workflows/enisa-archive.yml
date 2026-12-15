@@ -1,0 +1,49 @@
+name: ENISA source archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/enisa-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Collect official originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, datetime, hashlib, json, pathlib, zipfile, io
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          rows=json.loads('''[{"file":"nis2-technical-implementation-guidance.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2025-06/ENISA_Technical_implementation_guidance_on_cybersecurity_risk_management_measures_version_1.0.pdf","title":"NIS2 Technical Implementation Guidance","ja":"NIS2技術実装ガイド","date":"2025-06-26","category":"NIS2","use":"要求事項の実装と証跡例"},{"file":"nis2-mapping-v1.2.xlsx","url":"https://www.enisa.europa.eu/sites/default/files/2025-09/ENISA_Technical_Implementation_Guidance_Mapping_table_version_1.2.xlsx","title":"NIS2 mapping table v1.2","ja":"NIS2要求事項マッピング表","date":"2025-09","category":"NIS2","use":"管理策の対応付け"},{"file":"csirt-maturity-framework.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/WP%202021%20O.4.1%20ENISA%20CSIRT%20maturity%20metholodogy%20improvement.pdf","title":"ENISA CSIRT Maturity Framework","ja":"CSIRT成熟度フレームワーク","date":"2022-02-23","category":"CSIRT","use":"主として国家CSIRTの成熟度評価"},{"file":"csirt-maturity-assessment.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/Study_on_CSIRT_Maturity_29042019.pdf","title":"ENISA CSIRT maturity assessment model","ja":"CSIRT成熟度評価モデル","date":"2019-04-30","category":"CSIRT","use":"評価モデル研究"},{"file":"csirt-maturity-evaluation.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/WP2017%20O-3-1-1%20Update%20on%20CSIRT%20Baseline%20capabilities%20report_12042019.pdf","title":"ENISA Maturity Evaluation Methodology for CSIRTs","ja":"CSIRT成熟度評価方法論","date":"2019-04-09","category":"CSIRT","use":"評価手続の設計"},{"file":"csirt-soc-setup.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/ENISA%20Report%20-%20How%20to%20setup%20CSIRT%20and%20SOC.pdf","title":"How to set up CSIRT and SOC","ja":"CSIRT・SOC構築ガイド","date":"2020-12-10","category":"CSIRT","use":"構築と改善"},{"file":"exercise-methodology-2026.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2026-02/The%20ENISA%20Cybersecurity%20Exercise%20Methodology.pdf","title":"The ENISA Cybersecurity Exercise Methodology","ja":"サイバーセキュリティ演習方法論","date":"2026-02-16","category":"演習","use":"企画・実施・評価"},{"file":"exercise-templates-2026.zip","url":"https://www.enisa.europa.eu/sites/default/files/2026-02/ENISA%20Cybersecurity%20Exercise%20Methodology%20-%20Support%20templates.zip","title":"Cybersecurity Exercise Methodology Support templates","ja":"演習支援テンプレート","date":"2026-02","category":"演習","use":"演習成果物の研究"},{"file":"risk-framework.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/ENISA%20Report-Interoperable%20EU%20Risk%20Management%20Framework_Updated.pdf","title":"Interoperable EU Risk Management Framework","ja":"相互運用可能なEUリスク管理フレームワーク","date":"2023-01-16","category":"リスク管理","use":"異なるリスク評価方法の比較"},{"file":"risk-toolbox.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/Interoperable%20EU%20RM%20Toolbox.pdf","title":"Interoperable EU Risk Management Toolbox","ja":"EUリスク管理ツールボックス","date":"2023-02-21","category":"リスク管理","use":"リスク管理方法の統合"},{"file":"risk-library-1.xlsx","url":"https://www.enisa.europa.eu/sites/default/files/all_files/EU%20RM%20Toolbox%20Library%2001%20-%20Terms%20Mappings.xlsx","title":"EU RM Toolbox Library 1","ja":"リスク管理用語マッピング","date":"2023-02","category":"リスク管理","use":"評価方法の共通化"},{"file":"risk-library-2.xlsx","url":"https://www.enisa.europa.eu/sites/default/files/all_files/EU%20RM%20Toolbox%20Library%2002%20-%20Assets%20Mappings.xlsx","title":"EU RM Toolbox Library 2","ja":"資産マッピング","date":"2023-02","category":"リスク管理","use":"評価方法の共通化"},{"file":"risk-library-3.xlsx","url":"https://www.enisa.europa.eu/sites/default/files/all_files/EU%20RM%20Toolbox%20Library%2003%20-%20Threats%20Mappings.xlsx","title":"EU RM Toolbox Library 3","ja":"脅威マッピング","date":"2023-02","category":"リスク管理","use":"評価方法の共通化"},{"file":"risk-library-4.xlsx","url":"https://www.enisa.europa.eu/sites/default/files/all_files/EU%20RM%20Toolbox%20Library%2004%20-%20Risk-Impact%20Levels%20Mappings.xlsx","title":"EU RM Toolbox Library 4","ja":"リスク影響度マッピング","date":"2023-02","category":"リスク管理","use":"評価方法の共通化"},{"file":"risk-compendium.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/ENISA%20Report%20-%20Compendium%20of%20Risk%20Management%20Frameworks%20with%20Potential%20Interoperability.pdf","title":"Compendium of Risk Management Frameworks with Potential Interoperability","ja":"リスク管理フレームワーク比較集","date":"2022-01-13","category":"リスク管理","use":"既存フレームワーク比較"},{"file":"risk-standards.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/O.7.2-T2-Risk_Management_standards.pdf","title":"Risk Management Standards","ja":"リスク管理規格","date":"2022-03-16","category":"リスク管理","use":"規格と方法論の比較"},{"file":"supply-chain.pdf","url":"https://www.enisa.europa.eu/sites/default/files/publications/Good%20Practices%20for%20Supply%20Chain%20Cybersecurity.pdf","title":"Good Practices for Supply Chain Cybersecurity","ja":"サプライチェーンセキュリティ実践集","date":"2023-06-13","category":"委託先管理","use":"サプライチェーン管理の研究"},{"file":"crisis-management.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2024-11/ENISA%20Study%20Best%20Practices%20Cyber%20Crisis%20Management.pdf","title":"Best Practices for Cyber Crisis Management","ja":"サイバー危機管理の実践","date":"2024-02-28","category":"危機管理","use":"重大事案の判断と体制"},{"file":"stress-tests.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2025-05/2025.04311_01_ms_v2.0_Handbook%20for%20Cyber%20Stress%20Tests_en.pdf","title":"Handbook for Cyber Stress Tests","ja":"サイバーストレステスト手引書","date":"2025-05-15","category":"レジリエンス","use":"耐性検証・監督手法"},{"file":"threat-landscape-2026.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2026-09/ENISA%20Threat%20Landscape%202026_Final.pdf","title":"ENISA Threat Landscape 2026","ja":"脅威ランドスケープ2026","date":"2026-09-22","category":"脅威分析","use":"2025年の脅威動向"},{"file":"threat-methodology-2026.pdf","url":"https://www.enisa.europa.eu/sites/default/files/2026-09/ENISA%20CTL%20Methodology_Updated%2018%20september%202026.pdf","title":"ENISA Cybersecurity Threat Landscape Methodology","ja":"脅威ランドスケープ分析方法論","date":"2026-09","category":"脅威分析","use":"分析プロセスの設計"}]''')
+          root=pathlib.Path('out');root.mkdir()
+          def fetch(row):
+              r=dict(row,status='failed')
+              try:
+                  with urlopen(Request(row['url'],headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=40) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('www.enisa.europa.eu','enisa.europa.eu'): raise ValueError('Unexpected origin')
+                      data=resp.read(80*1024*1024+1)
+                  if len(data)>80*1024*1024: raise ValueError('Size limit')
+                  name=row['file']
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  else:
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if z.testzip(): raise ValueError('Invalid archive')
+                          if name.endswith('.xlsx') and 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid workbook')
+                  (root/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],row['file'],flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-enisa.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(sum(r['status']=='ok' for r in report),'of',len(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-ENISA
+          path: out/
+          retention-days: 7
