@@ -1,0 +1,53 @@
+name: US CISA source archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/us-cisa-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch official originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, datetime, hashlib, json, pathlib, zipfile, io
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          rows=json.loads('''[["cpg-2.0.html","https://www.cisa.gov/cybersecurity-performance-goals-2-0-cpg-2-0","Cybersecurity Performance Goals 2.0","サイバーセキュリティ達成目標 2.0","管理策","優先度の高い基本対策の設定"],["cpg-v1.0.1.pdf","https://www.cisa.gov/sites/default/files/2023-03/CISA_CPG_REPORT_v1.0.1_FINAL.pdf","Cross-Sector Cybersecurity Performance Goals v1.0.1","サイバーセキュリティ達成目標 1.0.1（旧版）","管理策","旧版と新版の比較"],["financial-sector-goals.pdf","https://home.treasury.gov/system/files/216/financial-services-sector-specific-goals-082426.pdf","Financial Services Sector-Specific Goals","金融分野固有の達成目標","金融","金融分野の対策比較"],["incident-vulnerability-playbooks.pdf","https://www.cisa.gov/sites/default/files/2024-08/Federal_Government_Cybersecurity_Incident_and_Vulnerability_Response_Playbooks_508C.pdf","Federal Government Cybersecurity Incident & Vulnerability Response Playbooks","米国政府インシデント・脆弱性対応プレイブック","CSIRT","対応フロー・チェックリスト"],["zero-trust-v2.pdf","https://www.cisa.gov/sites/default/files/2023-04/CISA_Zero_Trust_Maturity_Model_Version_2_508c.pdf","Zero Trust Maturity Model Version 2.0","ゼロトラスト成熟度モデル v2.0","技術管理","ゼロトラスト成熟度の評価"],["stopransomware.pdf","https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf","#StopRansomware Guide","ランサムウェア対策ガイド","CSIRT","予防・検知・対応・復旧"],["ssvc-guide.pdf","https://www.cisa.gov/sites/default/files/publications/cisa-ssvc-guide%20508c.pdf","Stakeholder-Specific Vulnerability Categorization","SSVC脆弱性対応優先度ガイド","脆弱性管理","対応優先度の判定"],["secure-by-design.pdf","https://www.cisa.gov/sites/default/files/2023-10/Shifting-the-Balance-of-Cybersecurity-Risk-Principles-and-Approaches-for-Secure-by-Design-Software.pdf","Shifting the Balance of Cybersecurity Risk: Principles and Approaches for Secure by Design Software","セキュア・バイ・デザインの原則","開発・調達","製品開発の安全性"],["secure-by-demand.pdf","https://www.cisa.gov/sites/default/files/2024-08/SecureByDemandGuide_080624_508c.pdf","Secure by Demand Guide","安全なソフトウェア調達ガイド","開発・調達","調達時の確認項目"],["software-acquisition.pdf","https://www.cisa.gov/sites/default/files/2024-07/PDM24050%20Software%20Acquisition%20Guide%20for%20Government%20Enterprise%20ConsumersV2_508c.pdf","Software Acquisition Guide for Government Enterprise Consumers","政府機関向けソフトウェア調達ガイド","開発・調達","サプライチェーンリスク管理"],["software-acquisition.xlsx","https://www.cisa.gov/sites/default/files/2024-08/PDM24064%20Software%20Acquisition%20Guide%20for%20Government%20Enterprise%20Consumers%20Final-%2020240710_v19.xlsx","Software Acquisition Guide workbook","ソフトウェア調達確認用ワークブック","開発・調達","ベンダー評価"],["phishing-resistant-mfa.pdf","https://www.cisa.gov/sites/default/files/publications/fact-sheet-implementing-phishing-resistant-mfa-508c.pdf","Implementing Phishing-Resistant MFA","フィッシング耐性MFA実装資料","技術管理","認証対策"],["kev-catalog.json","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json","Known Exploited Vulnerabilities Catalog","悪用確認済み脆弱性カタログ（取得時点）","脆弱性管理","優先度判定の入力データ"],["kev-schema.json","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities_schema.json","KEV JSON Schema","KEVデータ仕様","脆弱性管理","データの検証・連携"]]''')
+          root=pathlib.Path('out');root.mkdir()
+          def fetch(row):
+              name,url,title,ja,category,use=row
+              org='US-Treasury' if urlparse(url).hostname=='home.treasury.gov' else 'US-CISA'
+              r=dict(publisher=org,file=name,url=url,title=title,ja=ja,category=category,use=use,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('www.cisa.gov','cisa.gov','home.treasury.gov'): raise ValueError('Unexpected origin')
+                      data=resp.read(50*1024*1024+1)
+                  if len(data)>50*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.xlsx'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if z.testzip() or 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                  elif name.endswith('.json'):
+                      obj=json.loads(data)
+                      if name=='kev-catalog.json' and not obj.get('vulnerabilities'): raise ValueError('Missing catalog')
+                      if name=='kev-schema.json' and not obj.get('properties'): raise ValueError('Missing schema')
+                  elif b'Cybersecurity Performance Goals 2.0' not in data or b'<html' not in data.lower(): raise ValueError('Unexpected HTML')
+                  (root/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-us-cisa.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-US-CISA
+          path: out/
+          retention-days: 7
