@@ -1,0 +1,48 @@
+name: CIS assessment specification archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cis-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect publicly accessible assessment specification chapters without modification
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          base='https://cas.docs.cisecurity.org/en/latest/'
+          rows=[('CAS-v8.1-index.html',''),('CAS-v8.1-about-controls.html','source/About%20the%20CIS%20Controls/'),('CAS-v8.1-about-assessment.html','source/About%20the%20CIS%20Controls%20Assessment%20Specification/'),('CAS-v8.1-terms-of-use.html','source/terms-of-use/')]+[(f'CAS-v8.1-Control-{i:02}.html',f'source/Controls{i}/') for i in range(1,19)]
+          def fetch(row):
+              name,path=row
+              url=base+path
+              r=dict(publisher='Center for Internet Security (CIS)',file=name,url=url,status='failed',license='CC BY-NC-ND 4.0',license_url='https://creativecommons.org/licenses/by-nc-nd/4.0/',terms_url=base+'source/terms-of-use/',current_guidance='https://www.cisecurity.org/controls/')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=30) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname!='cas.docs.cisecurity.org' or 'text/html' not in resp.headers.get('Content-Type',''): raise ValueError('Unexpected origin or format')
+                      data=resp.read(15*1024*1024+1)
+                  if len(data)>15*1024*1024 or b'CIS Controls Assessment Specification' not in data or b'<html' not in data.lower(): raise ValueError('Unexpected content')
+                  (root/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True)
+              return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-cis.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          (root/'LICENSE-NOTICE.txt').write_text('Center for Internet Security (CIS). CIS Controls Assessment Specification for Controls v8.1. Unmodified source HTML for noncommercial research. CC BY-NC-ND 4.0: https://creativecommons.org/licenses/by-nc-nd/4.0/ . Terms: '+base+'source/terms-of-use/ . Current guidance: https://www.cisecurity.org/controls/ . Commercial use requires prior CIS approval. Source URLs and hashes are in download-report-cis.json.\n')
+          if any(r['status']!='ok' for r in report): raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATENA-CIS-CAS
+          path: out/
+          retention-days: 1
