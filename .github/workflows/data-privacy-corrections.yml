@@ -1,0 +1,46 @@
+name: Data privacy XV corrections
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/data-privacy-corrections.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect corrected official references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-122.pdf","https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-122.pdf","final 2010"],["NIST","NIST.SP.1800-39.ipd.pdf","https://www.nccoe.nist.gov/sites/default/files/2026-02/nist-sp-1800-39-ipd.pdf","initial public draft 2026-02"],["PPC","guidelines-ninteidantai.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_ninteidantai/","snapshot"],["PPC","guidelines-qa.html","https://www.ppc.go.jp/personalinfo/faq/APPI_QA/","snapshot"]]''')
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=40) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('nvlpubs.nist.gov','www.nccoe.nist.gov','www.ppc.go.jp'): raise ValueError('Unexpected origin')
+                      data=resp.read(50*1024*1024+1)
+                  if len(data)<1000 or len(data)>50*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif b'<html' not in data.lower() or b'<title' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          (root/'download-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XV-corrections
+          path: out/
+          retention-days: 1
