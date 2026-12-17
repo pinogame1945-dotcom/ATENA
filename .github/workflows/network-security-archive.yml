@@ -1,0 +1,46 @@
+name: Network security archive XVI
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/network-security-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Collect official references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,re
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-77r1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-77r1.pdf","final"],["NIST","NIST.SP.800-81r3.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-81r3.pdf","final"],["NIST","NIST.SP.800-125Ar1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-125Ar1.pdf","final"],["NIST","NIST.SP.800-125B.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-125B.pdf","final"],["NIST","NIST.SP.800-153.pdf","https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf","final"],["NIST","NIST.SP.800-125.pdf","https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-125.pdf","final"],["IETF","rfc4301.txt","https://www.rfc-editor.org/rfc/rfc4301.txt","RFC 4301"],["IETF","rfc7296.txt","https://www.rfc-editor.org/rfc/rfc7296.txt","RFC 7296"],["IETF","rfc8221.txt","https://www.rfc-editor.org/rfc/rfc8221.txt","RFC 8221"],["IETF","rfc8247.txt","https://www.rfc-editor.org/rfc/rfc8247.txt","RFC 8247"],["IETF","rfc4033.txt","https://www.rfc-editor.org/rfc/rfc4033.txt","RFC 4033"],["IETF","rfc4034.txt","https://www.rfc-editor.org/rfc/rfc4034.txt","RFC 4034"],["IETF","rfc4035.txt","https://www.rfc-editor.org/rfc/rfc4035.txt","RFC 4035"],["IETF","rfc9364.txt","https://www.rfc-editor.org/rfc/rfc9364.txt","RFC 9364"],["IETF","rfc6840.txt","https://www.rfc-editor.org/rfc/rfc6840.txt","RFC 6840"],["IETF","rfc7858.txt","https://www.rfc-editor.org/rfc/rfc7858.txt","RFC 7858"],["IETF","rfc8484.txt","https://www.rfc-editor.org/rfc/rfc8484.txt","RFC 8484"],["IETF","rfc9250.txt","https://www.rfc-editor.org/rfc/rfc9250.txt","RFC 9250"],["IETF","rfc7454.txt","https://www.rfc-editor.org/rfc/rfc7454.txt","RFC 7454"],["IETF","rfc8210.txt","https://www.rfc-editor.org/rfc/rfc8210.txt","RFC 8210"],["IETF","rfc9582.txt","https://www.rfc-editor.org/rfc/rfc9582.txt","RFC 9582"],["IETF","rfc9234.txt","https://www.rfc-editor.org/rfc/rfc9234.txt","RFC 9234"],["IETF","rfc6811.txt","https://www.rfc-editor.org/rfc/rfc6811.txt","RFC 6811"],["US-CISA","communications-infrastructure-hardening-2024.pdf","https://www.cisa.gov/sites/default/files/2024-12/joint-guidance-enhanced-visibility-hardening-guide-for-comms-infrastructure-508c.pdf","joint guidance 2024"]]''')
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('nvlpubs.nist.gov','www.rfc-editor.org','rfc-editor.org','www.cisa.gov'): raise ValueError('Unexpected origin')
+                      data=resp.read(40*1024*1024+1)
+                  if len(data)<1000 or len(data)>40*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif b'<html' in data[:500].lower() or not re.search(rb'(?:RFC|Request for Comments)\s*:?\s*'+name[3:-4].encode()+rb'\b',data[:5000],re.I): raise ValueError('RFC identity mismatch')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-network-XVI.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVI-network
+          path: out/
+          retention-days: 1
