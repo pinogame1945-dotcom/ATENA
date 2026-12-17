@@ -1,0 +1,50 @@
+name: Vendor security guidance XVII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vendor-security-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect licensed primary sources
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["Microsoft","SQL-sql-server-security-best-practices.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/sql-server-security-best-practices.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-secure-sql-server.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/secure-sql-server.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-securing-sql-server.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/securing-sql-server.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-password-policy.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/password-policy.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-permissions-database-engine.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/permissions-database-engine.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-permissions-hierarchy-database-engine.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/permissions-hierarchy-database-engine.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-surface-area-configuration.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/surface-area-configuration.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-trustworthy-database-property.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/trustworthy-database-property.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-choose-an-authentication-mode.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/choose-an-authentication-mode.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-row-level-security.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/row-level-security.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-dynamic-data-masking.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/dynamic-data-masking.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-sql-vulnerability-assessment.md","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/docs/relational-databases/security/sql-vulnerability-assessment.md","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-docs-LICENSE","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/LICENSE","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-docs-LICENSE-CODE","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/LICENSE-CODE","ed048b4257ba3d4d2a3841756d7837671e600670"],["Microsoft","SQL-docs-ThirdPartyNotices","https://raw.githubusercontent.com/MicrosoftDocs/sql-docs/ed048b4257ba3d4d2a3841756d7837671e600670/ThirdPartyNotices","ed048b4257ba3d4d2a3841756d7837671e600670"],["RedHat","RHEL9-security-hardening-en.pdf","https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/security_hardening/Red_Hat_Enterprise_Linux-9-Security_hardening-en-US.pdf","RHEL9 snapshot"],["RedHat","RHEL9-security-hardening-legal-notice.html","https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/legal-notice","CC BY-SA 3.0"]]''')
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=30) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('raw.githubusercontent.com','docs.redhat.com','access.redhat.com'): raise ValueError('Unexpected origin')
+                      data=resp.read(40*1024*1024+1)
+                  if len(data)<100 or len(data)>40*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower() or b'<title' not in data.lower(): raise ValueError('Invalid HTML')
+                  else:
+                      s=data.decode('utf-8-sig')
+                      if s.lstrip().lower().startswith(('<html','<!doctype html')): raise ValueError('Invalid text')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-vendor-XVII.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVII-vendor
+          path: out/
+          retention-days: 1
