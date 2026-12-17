@@ -1,0 +1,67 @@
+name: Digital forensics archive XVIII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/digital-forensics-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Collect and verify original documents
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse,urljoin
+          from html.parser import HTMLParser
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-101r1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-101r1.pdf","2014 final"],["NIST","NIST.SP.800-201.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-201.pdf","2024 final"],["NIST","SP800-201_FRA_data_sample.xlsx","https://csrc.nist.gov/files/pubs/sp/800/201/final/docs/SP800-201_FRA_data_sample.xlsx","2024 supplement"],["NIST","NIST.IR.8006.pdf","https://nvlpubs.nist.gov/nistpubs/ir/2020/NIST.IR.8006.pdf","2020 final"],["NIST","NIST.IR.8387.pdf","https://nvlpubs.nist.gov/nistpubs/ir/2022/NIST.IR.8387.pdf","2022 final"],["NIST","NIST.IR.8354.pdf","https://nvlpubs.nist.gov/nistpubs/ir/2022/NIST.IR.8354.pdf","2022 final"],["NIST","CFTT-Booklet-Revised-02012012.pdf","https://www.nist.gov/system/files/documents/2017/04/28/CFTT-Booklet-Revised-02012012.pdf","2012 handbook"],["NIST","CFTT-index.html","https://www.nist.gov/programs-projects/computer-forensics-tool-testing-cftt","snapshot"],["NIST","CFReDS-index.html","https://cfreds.nist.gov/","snapshot"],["SWGDE","SWGDE-17-F-002-2.1.pdf","https://www.swgde.org/documents/published-complete-listing/17-f-002-2-1/","17-F-002-2.1 published"],["SWGDE","SWGDE-18-F-001-2.0.pdf","https://www.swgde.org/documents/published-complete-listing/18-f-001-2/","18-F-001-2.0 published"],["SWGDE","SWGDE-18-F-002-2.0.pdf","https://www.swgde.org/documents/published-complete-listing/18-f-002-2-0/","18-F-002-2.0 published"],["SWGDE","SWGDE-18-F-003-2.0.pdf","https://www.swgde.org/documents/published-complete-listing/18-f-003-2/","18-F-003-2.0 published"],["SWGDE","SWGDE-23-F-004-1.1.pdf","https://www.swgde.org/documents/published-complete-listing/23-f-004-best-practices-for-digital-evidence-acquisition-preservation-and-analysis-from-cloud-service-providers/","23-F-004-1.1 published"],["SWGDE","SWGDE-22-F-003-2.0.pdf","https://www.swgde.org/documents/published-complete-listing/22-f-003-best-practices-for-remote-collection-of-digital-evidence-from-an-endpoint/","22-F-003-2.0 published"],["SWGDE","SWGDE-19-F-003.pdf","https://www.swgde.org/documents/published-complete-listing/19-f-003-swgde-best-practices-for-archiving-digital-and-multimedia-evidence/","19-F-003 published"]]''')
+          allowed={'nvlpubs.nist.gov','csrc.nist.gov','www.nist.gov','cfreds.nist.gov','www.swgde.org','swgde.org'}
+          def get(url):
+              with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                  final=resp.geturl()
+                  if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                  data=resp.read(50*1024*1024+1)
+              if len(data)<1000 or len(data)>50*1024*1024: raise ValueError('Unexpected size')
+              return final,data
+          class Links(HTMLParser):
+              def __init__(self): super().__init__();self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=='a':
+                      href=dict(attrs).get('href','')
+                      if urlparse(href).path.lower().endswith('.pdf'): self.links.append(href)
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  final,data=get(url)
+                  if org=='SWGDE':
+                      if b'redistribution policy' not in data.lower(): raise ValueError('Redistribution policy not found')
+                      parser=Links();parser.feed(data.decode('utf-8','replace'))
+                      links=list(dict.fromkeys(urljoin(final,p) for p in parser.links if urlparse(urljoin(final,p)).hostname in ('www.swgde.org','swgde.org')))
+                      if len(links)!=1: raise ValueError('Ambiguous PDF links: '+str(links))
+                      r['terms']=final
+                      final,data=get(links[0])
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.xlsx'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if z.testzip() or 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                  elif b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-forensics-XVIII.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVIII-forensics
+          path: out/
+          retention-days: 1
