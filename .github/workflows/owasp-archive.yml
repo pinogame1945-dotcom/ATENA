@@ -1,0 +1,58 @@
+name: OWASP original archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/owasp-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Collect official public releases and immutable source snapshots
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile,tarfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["ASVS-5.0.0-en.pdf","https://github.com/OWASP/ASVS/releases/download/latest/OWASP_Application_Security_Verification_Standard_5.0.0_en.pdf","ASVS 5.0.0","OWASP/ASVS"],["ASVS-5.0.0-en.json","https://github.com/OWASP/ASVS/releases/download/latest/OWASP_Application_Security_Verification_Standard_5.0.0_en.json","ASVS 5.0.0","OWASP/ASVS"],["SAMM-2.2.0.xlsx","https://github.com/owaspsamm/core/releases/download/v2.2.0/SAMM_spreadsheet.xlsx","SAMM 2.2.0","owaspsamm/core"],["SAMM-2.2.0.tar.gz","https://github.com/owaspsamm/core/releases/download/v2.2.0/samm.tar.gz","SAMM 2.2.0","owaspsamm/core"],["WSTG-4.2.pdf","https://github.com/OWASP/wstg/releases/download/v4.2/wstg-v4.2.pdf","WSTG 4.2","OWASP/wstg"],["MASVS-2.1.0.pdf","https://github.com/OWASP/masvs/releases/download/v2.1.0/OWASP_MASVS.pdf","MASVS 2.1.0","OWASP/masvs"],["MASVS-2.1.0.yaml","https://github.com/OWASP/masvs/releases/download/v2.1.0/OWASP_MASVS.yaml","MASVS 2.1.0","OWASP/masvs"],["MASWE-1.0.0.yaml","https://github.com/OWASP/maswe/releases/download/v1.0.0/OWASP_MASWE.yaml","MASWE 1.0.0","OWASP/maswe"],["MASTG-2.0.0-source.zip","https://github.com/OWASP/mastg/archive/refs/tags/v2.0.0.zip","MASTG 2.0.0","OWASP/mastg"],["Top10-source-3a31f35.zip","https://github.com/OWASP/Top10/archive/3a31f35346c3f4e90f350395124382fa53af2afe.zip","Top 10 repository snapshot (includes 2025 and historical materials)","OWASP/Top10"],["API-Security-source-33cea37.zip","https://github.com/OWASP/API-Security/archive/33cea37b2ffde3e2e62f6b5d79a029a22a846633.zip","API Security repository snapshot (includes 2023 and historical materials)","OWASP/API-Security"],["CheatSheetSeries-source-b21ad04.zip","https://github.com/OWASP/CheatSheetSeries/archive/b21ad045cb12db58263b577b65c0ea9beb7d6527.zip","Cheat Sheet Series working-source snapshot","OWASP/CheatSheetSeries"]]''')
+          hosts={'github.com','codeload.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com'}
+          def fetch(row):
+              name,url,version,project=row
+              r=dict(publisher='OWASP',file=name,url=url,version=version,project=project,license='CC BY-SA 4.0 (project documentation; individual bundled files may have separate terms)',license_url='https://creativecommons.org/licenses/by-sa/4.0/',project_url='https://github.com/'+project,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=90) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in hosts: raise ValueError('Unexpected origin')
+                      data=resp.read(200*1024*1024+1)
+                  if not data or len(data)>200*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith(('.zip','.xlsx')):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                          if name.endswith('.xlsx') and 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                  elif name.endswith('.tar.gz'):
+                      with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as t:
+                          if not t.getmembers(): raise ValueError('Empty tar')
+                  elif name.endswith('.json'): json.loads(data)
+                  elif name.endswith('.yaml'):
+                      if len(data)<100 or data.lstrip().startswith(b'<'): raise ValueError('Invalid YAML response')
+                  (root/name).write_bytes(data)
+                  r.update(status='ok',source_host=urlparse(final).hostname,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-owasp.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          (root/'LICENSE-NOTICE.txt').write_text('OWASP project documentation: CC BY-SA 4.0; retain upstream attribution and license files. Source archives can include separate third-party terms. Original bytes preserved. ASVS latest release alias uses versioned 5.0.0 asset names; verify document version before indexing. Source snapshots may include older editions and working materials; do not count them as separate current standards. See download-report-owasp.json.\n')
+          if any(r['status']!='ok' for r in report): raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATENA-OWASP
+          path: out/
+          retention-days: 7
