@@ -1,0 +1,67 @@
+name: Cryptography PKI archive XIV
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/crypto-pki-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect official references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,re
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-57pt1r5.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt1r5.pdf","final"],["NIST","NIST.SP.800-57pt2r1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt2r1.pdf","final"],["NIST","NIST.SP.800-57pt3r1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt3r1.pdf","final"],["NIST","NIST.SP.800-131Ar2.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-131Ar2.pdf","final"],["NIST","NIST.SP.800-52r2.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-52r2.pdf","final"],["NIST","NIST.SP.800-130.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-130.pdf","final"],["NIST","NIST.SP.800-152.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-152.pdf","final"],["NIST","NIST.SP.800-133r2.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-133r2.pdf","final"],["NIST","NIST.SP.800-56Ar3.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar3.pdf","final"],["NIST","NIST.SP.800-56Br2.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Br2.pdf","final"],["NIST","NIST.SP.800-56Cr2.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Cr2.pdf","final"],["NIST","NIST.SP.800-227.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-227.pdf","final"],["NIST","NIST.SP.800-57pt1r6.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt1r6.ipd.pdf","initial public draft"],["NIST","NIST.SP.800-131Ar3.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-131Ar3.ipd.pdf","initial public draft"],["NIST","NIST.SP.800-133r3.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-133r3.ipd.pdf","initial public draft"],["NIST","NIST.FIPS.140-3.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.140-3.pdf","final"],["NIST","NIST.FIPS.197-upd1.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf","final"],["NIST","NIST.FIPS.186-5.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf","final"],["NIST","NIST.FIPS.202.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf","final"],["NIST","NIST.FIPS.203.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf","final"],["NIST","NIST.FIPS.204.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf","final"],["NIST","NIST.FIPS.205.pdf","https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf","final"],["NIST","NIST.IR.8547.pdf","https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf","final 2026-10-27"],["IETF","rfc5280.txt","https://www.rfc-editor.org/rfc/rfc5280.txt","RFC 5280"],["IETF","rfc8446.txt","https://www.rfc-editor.org/rfc/rfc8446.txt","RFC 8446"],["IETF","rfc9325.txt","https://www.rfc-editor.org/rfc/rfc9325.txt","RFC 9325"],["IETF","rfc8996.txt","https://www.rfc-editor.org/rfc/rfc8996.txt","RFC 8996"],["IETF","rfc6960.txt","https://www.rfc-editor.org/rfc/rfc6960.txt","RFC 6960"],["IETF","rfc8555.txt","https://www.rfc-editor.org/rfc/rfc8555.txt","RFC 8555"],["IETF","rfc8659.txt","https://www.rfc-editor.org/rfc/rfc8659.txt","RFC 8659"],["IETF","rfc9525.txt","https://www.rfc-editor.org/rfc/rfc9525.txt","RFC 9525"],["IETF","rfc9180.txt","https://www.rfc-editor.org/rfc/rfc9180.txt","RFC 9180"],["IETF","rfc8017.txt","https://www.rfc-editor.org/rfc/rfc8017.txt","RFC 8017"],["IETF","rfc8032.txt","https://www.rfc-editor.org/rfc/rfc8032.txt","RFC 8032"],["IETF","rfc5869.txt","https://www.rfc-editor.org/rfc/rfc5869.txt","RFC 5869"],["IETF","rfc9162.txt","https://www.rfc-editor.org/rfc/rfc9162.txt","RFC 9162"],["CRYPTREC","cryptrec-ls-0001-2022r2.pdf","https://www.cryptrec.go.jp/list/cryptrec-ls-0001-2022r2.pdf","ls-0001-2022r2"],["CRYPTREC","cryptrec-ls-0003-2022r1.pdf","https://www.cryptrec.go.jp/list/cryptrec-ls-0003-2022r1.pdf","ls-0003-2022r1"],["CRYPTREC","cryptrec-gl-3002-1.1.pdf","https://www.cryptrec.go.jp/report/cryptrec-gl-3002-1.1.pdf","gl-3002-1.1"],["CRYPTREC","cryptrec-gl-3005-1.0.pdf","https://www.cryptrec.go.jp/report/cryptrec-gl-3005-1.0.pdf","gl-3005-1.0"],["CRYPTREC","cryptrec-gl-3001-3.1.1.pdf","https://www.cryptrec.go.jp/report/cryptrec-gl-3001-3.1.1.pdf","gl-3001-3.1.1"],["CRYPTREC","cryptrec-gl-3004-1.1.pdf","https://www.cryptrec.go.jp/report/cryptrec-gl-3004-1.1.pdf","gl-3004-1.1"],["CRYPTREC","cryptrec-gl-3003-1.0.1.pdf","https://www.cryptrec.go.jp/report/cryptrec-gl-3003-1.0.1.pdf","gl-3003-1.0.1"],["CRYPTREC","terms.html","https://www.cryptrec.go.jp/site.html","site terms"],["CABForum","TLS-BR-current.html","https://cabforum.org/working-groups/server/baseline-requirements/requirements/","retrieval-date snapshot"]]''')
+          allowed={'nvlpubs.nist.gov','www.rfc-editor.org','rfc-editor.org','www.cryptrec.go.jp','cryptrec.go.jp','cabforum.org','www.cabforum.org'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              if org=='CRYPTREC': r['terms']='https://www.cryptrec.go.jp/site.html'
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=45) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(35*1024*1024+1)
+                  if len(data)<1000 or len(data)>35*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.txt'):
+                      if b'<html' in data[:500].lower() or not re.search(rb'(?:RFC|Request for Comments)\s*:?\s*'+name[3:-4].encode()+rb'\b',data[:5000],re.I): raise ValueError('RFC identity mismatch')
+                  elif b'<html' not in data.lower() or b'<title' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          for org in sorted(set(r['publisher'] for r in report)):
+              p=root/org;p.mkdir(exist_ok=True)
+              (p/'download-report.json').write_text(json.dumps([r for r in report if r['publisher']==org],ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIV-NIST
+          path: out/NIST/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIV-IETF
+          path: out/IETF/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIV-CRYPTREC
+          path: out/CRYPTREC/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIV-CABForum
+          path: out/CABForum/
+          retention-days: 1
