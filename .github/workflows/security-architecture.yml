@@ -1,0 +1,51 @@
+name: Security architecture archive XI
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/security-architecture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Collect official originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-160v1r1.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160v1r1.pdf","final","US government"],["NIST","NIST.SP.1800-35.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-35.pdf","final 2025-06","US government"],["US-CISA","ZT-Microsegmentation-Guidance-Part-One_508c.pdf","https://www.cisa.gov/sites/default/files/2025-07/ZT-Microsegmentation-Guidance-Part-One_508c.pdf","Part One","TLP:CLEAR"],["NSA","zt-automation-orchestration.pdf","https://media.defense.gov/2024/Jul/10/2003500250/-1/-1/0/CSI-ZT-AUTOMATION-ORCHESTRATION-PILLAR.PDF","2024-Jul-10","US government"],["NSA","zt-visibility-analytics.pdf","https://media.defense.gov/2024/May/30/2003475230/-1/-1/0/CSI-VISIBILITY-AND-ANALYTICS-PILLAR.PDF","2024-May-30","US government"],["NSA","zt-application-workload.pdf","https://media.defense.gov/2024/May/22/2003470825/-1/-1/0/CSI-APPLICATION-AND-WORKLOAD-PILLAR.PDF","2024-May-22","US government"],["NSA","zt-data.pdf","https://media.defense.gov/2024/Apr/09/2003434442/-1/-1/0/CSI_DATA_PILLAR_ZT.PDF","2024-Apr-09","US government"],["NSA","zt-network-environment.pdf","https://media.defense.gov/2024/Mar/05/2003405462/-1/-1/0/CSI-ZERO-TRUST-NETWORK-ENVIRONMENT-PILLAR.PDF","2024-Mar-05","US government"],["NSA","zt-device.pdf","https://media.defense.gov/2023/Oct/19/2003323562/-1/-1/0/CSI-DEVICE-PILLAR-ZERO-TRUST.PDF","2023-Oct-19","US government"],["NSA","zt-user-v1.1.pdf","https://media.defense.gov/2023/Mar/14/2003178390/-1/-1/0/CSI_Zero_Trust_User_Pillar_v1.1.PDF","2023-Mar-14","US government"],["NSA","zt-security-model.pdf","https://media.defense.gov/2021/Feb/25/2002588479/-1/-1/0/CSI_EMBRACING_ZT_SECURITY_MODEL_UOO115131-21.PDF","2021-Feb-25","US government"],["Microsoft","azure-best-practices-and-patterns.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/best-practices-and-patterns.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-identity-management-best-practices.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/identity-management-best-practices.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-network-best-practices.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/network-best-practices.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-data-encryption-best-practices.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/data-encryption-best-practices.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-operational-best-practices.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/operational-best-practices.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-operational-checklist.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/operational-checklist.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-zero-trust.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/zero-trust.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-shared-responsibility.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/shared-responsibility.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-infrastructure.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/infrastructure.md","commit 690a1e60","CC BY 4.0; code MIT"],["Microsoft","azure-end-to-end.md","https://raw.githubusercontent.com/MicrosoftDocs/azure-docs/690a1e60d35741babf8e79656e0693d0917fb922/articles/security/fundamentals/end-to-end.md","commit 690a1e60","CC BY 4.0; code MIT"],["AWS","wellarchitected-security-pillar.pdf","https://docs.aws.amazon.com/pdfs/wellarchitected/latest/security-pillar/wellarchitected-security-pillar.pdf","snapshot","CC BY-SA 4.0 unless otherwise specified; https://aws.amazon.com/terms/"],["GoogleCloud","security-pillar.html","https://docs.cloud.google.com/architecture/framework/security","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","implement-security-by-design.html","https://docs.cloud.google.com/architecture/framework/security/implement-security-by-design","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","implement-zero-trust.html","https://docs.cloud.google.com/architecture/framework/security/implement-zero-trust","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","implement-shift-left-security.html","https://docs.cloud.google.com/architecture/framework/security/implement-shift-left-security","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","implement-preemptive-cyber-defense.html","https://docs.cloud.google.com/architecture/framework/security/implement-preemptive-cyber-defense","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","use-ai-securely-and-responsibly.html","https://docs.cloud.google.com/architecture/framework/security/use-ai-securely-and-responsibly","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","use-ai-for-security.html","https://docs.cloud.google.com/architecture/framework/security/use-ai-for-security","snapshot","CC BY 4.0; code Apache 2.0"],["GoogleCloud","meet-regulatory-compliance-and-privacy-needs.html","https://docs.cloud.google.com/architecture/framework/security/meet-regulatory-compliance-and-privacy-needs","snapshot","CC BY 4.0; code Apache 2.0"]]''')
+          allowed={'nvlpubs.nist.gov','www.cisa.gov','cisa.gov','media.defense.gov','raw.githubusercontent.com','docs.aws.amazon.com','docs.cloud.google.com','cloud.google.com'}
+          def fetch(row):
+              org,name,url,version,license=row
+              r=dict(publisher=org,file=name,url=url,version=version,license=license,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=45) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(70*1024*1024+1)
+                  if not data or len(data)>70*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower() or b'Creative Commons Attribution 4.0' not in data: raise ValueError('Missing HTML or license')
+                  elif name.endswith('.md'):
+                      if not data.startswith(b'---'): raise ValueError('Invalid Markdown')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-architecture.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATENA-architecture-XI
+          path: out/
+          retention-days: 7
