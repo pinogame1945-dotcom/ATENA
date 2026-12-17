@@ -1,0 +1,53 @@
+name: Technical baselines archive XVII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/technical-baselines-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Collect public primary sources
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["DISA","U_Oracle_Database_19c_V1R1_STIG.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Oracle_Database_19c_V1R1_STIG.zip","V1R1 historical","34779D089327A83579DE1F47E8E1A5CDD744F7A5399CEAEFCE5465D89DAD3061","https://ncp.nist.gov/checklist/1275/download/13234"],["DISA","U_MS_SQL_Server_2022_Y26M04_STIG.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_SQL_Server_2022_Y26M04_STIG.zip","Y26M04","E46BFAE4B5E2AD7A068BEF2539F6F98467C9CDFA8A012F01F7868BF4E07A5E64","https://ncp.nist.gov/checklist/1292/download/18495"],["DISA","U_MS_Windows_Server_2025_V1R1_STIG_SCAP_1-3_Benchmark.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_Windows_Server_2025_V1R1_STIG_SCAP_1-3_Benchmark.zip","V1R1","742E1E85D0C227EA2320EF9672B73E890D2B2A2E2986C135B8FA8F0419DF1C12","https://ncp.nist.gov/checklist/1324/download/18501"],["DISA","U_RHEL_9_V2R9_STIG_SCAP_1-3_Benchmark.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_RHEL_9_V2R9_STIG_SCAP_1-3_Benchmark.zip","V2R9","95290F60A213136B728013351B1E41C97CAEA474443878175332BA5874D12BF8","https://ncp.nist.gov/checklist/1072/download/17862"],["DISA","U_Cisco_IOS-XE_Switch_Y26M04_STIG.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Cisco_IOS-XE_Switch_Y26M04_STIG.zip","Y26M04","F87A5089429D2E1B414080955FCE87A08FE8F6395C1E418AEE585ADE71D75A5F","https://ncp.nist.gov/checklist/1309/download/16405"],["DISA","U_Cisco_IOS-XE_Router_Y26M04_STIG.zip","https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Cisco_IOS-XE_Router_Y26M04_STIG.zip","Y26M04 archived","01900AD03D8972698160DB7C1FDFC71B64A3C7188EE53C4F1047FC827986F36D","https://ncp.nist.gov/checklist/786/download/16714"],["PostgreSQL","postgresql-18-A4.pdf","https://www.postgresql.org/files/documentation/pdf/18/postgresql-18-A4.pdf","18 snapshot","",""],["PostgreSQL","postgresql-19-A4.pdf","https://www.postgresql.org/files/documentation/pdf/19/postgresql-19-A4.pdf","19 snapshot","",""],["PostgreSQL","LICENSE.html","https://www.postgresql.org/about/licence/","snapshot","",""],["NIST","OSCAL-v1.2.3-LICENSE.md","https://raw.githubusercontent.com/usnistgov/OSCAL/v1.2.3/LICENSE.md","1.2.3","",""],["NIST","OSCAL-content-v1.6.0-LICENSE.md","https://raw.githubusercontent.com/usnistgov/oscal-content/v1.6.0/LICENSE.md","1.6.0","",""]]''')
+          def fetch(row):
+              org,name,url,version,expected,reference=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed',official_sha256=expected or None,reference=reference or None)
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('dl.dod.cyber.mil','www.postgresql.org','raw.githubusercontent.com'): raise ValueError('Unexpected origin')
+                      data=resp.read(55*1024*1024+1)
+                  if not data or len(data)>55*1024*1024: raise ValueError('Unexpected size')
+                  actual=hashlib.sha256(data).hexdigest()
+                  if expected and actual!=expected.lower(): raise ValueError('NCP SHA256 mismatch')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.zip'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  else: data.decode('utf-8-sig')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=actual,retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),official_sha256_verified=bool(expected))
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-baselines-XVII.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVII-baselines
+          path: out/
+          retention-days: 1
