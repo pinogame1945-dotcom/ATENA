@@ -1,0 +1,64 @@
+name: Security architecture XI supplement
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/architecture-supplement.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public official documents
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse,urljoin,urldefrag
+          from html.parser import HTMLParser
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["Microsoft","waf-security-index.html","https://learn.microsoft.com/en-us/azure/well-architected/security/"],["Microsoft","waf-security-principles.html","https://learn.microsoft.com/en-us/azure/well-architected/security/principles"],["Microsoft","waf-security-checklist.html","https://learn.microsoft.com/en-us/azure/well-architected/security/checklist"],["Microsoft","waf-security-tradeoffs.html","https://learn.microsoft.com/en-us/azure/well-architected/security/tradeoffs"],["Microsoft","waf-security-maturity-model.html","https://learn.microsoft.com/en-us/azure/well-architected/security/maturity-model"],["Microsoft","waf-security-design-patterns.html","https://learn.microsoft.com/en-us/azure/well-architected/security/design-patterns"],["Microsoft","waf-security-establish-baseline.html","https://learn.microsoft.com/en-us/azure/well-architected/security/establish-baseline"],["Microsoft","waf-security-secure-development-lifecycle.html","https://learn.microsoft.com/en-us/azure/well-architected/security/secure-development-lifecycle"],["Microsoft","waf-security-data-classification.html","https://learn.microsoft.com/en-us/azure/well-architected/security/data-classification"],["Microsoft","waf-security-monitor-threats.html","https://learn.microsoft.com/en-us/azure/well-architected/security/monitor-threats"],["US-CISA","cloud-security-technical-reference-architecture-v2.pdf","https://www.cisa.gov/sites/default/files/2023-05/Cloud%20Security%20Technical%20Reference%20Architecture%20v2.pdf"]]''')
+          base='https://pages.nist.gov/zero-trust-architecture/'
+          allowed={'pages.nist.gov','learn.microsoft.com','www.cisa.gov'}
+          def fetch(row):
+              org,name,url=row
+              r=dict(publisher=org,file=name,url=url,status='failed',version='retrieval-date snapshot',license={'NIST':'US government; retain third-party notices','Microsoft':'CC BY 4.0 documentation; retain attribution','US-CISA':'US government; retain notices'}[org])
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(25*1024*1024+1)
+                  if not data or len(data)>25*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  elif org=='NIST' and b'Implementing a Zero Trust Architecture' not in data: raise ValueError('Unexpected document')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          first=fetch(('NIST','SP1800-35-web-index.html',base+'index.html'));report.append(first)
+          class Links(HTMLParser):
+              def __init__(self): super().__init__();self.links=set()
+              def handle_starttag(self,tag,attrs):
+                  if tag!='a':return
+                  for k,v in attrs:
+                      if k=='href' and v:
+                          u=urldefrag(urljoin(base,v))[0]
+                          if u.startswith(base) and u.endswith('.html') and u!=base+'index.html':self.links.add(u)
+          if first['status']=='ok':
+              parser=Links();parser.feed((root/'NIST'/'SP1800-35-web-index.html').read_text(encoding='utf-8',errors='replace'))
+              targets=sorted(parser.links)[:100]
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report.extend(p.map(fetch,[('NIST','SP1800-35-web-'+u[len(base):].replace('/','--'),u) for u in targets]))
+          (root/'download-report-architecture-supplement.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATENA-architecture-supplement
+          path: out/
+          retention-days: 7
