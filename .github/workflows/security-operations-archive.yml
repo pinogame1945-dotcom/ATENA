@@ -1,0 +1,70 @@
+name: Security operations archive XII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/security-operations-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect official defensive references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["MITRE","ATTACK-v20.1-enterprise.json","https://github.com/mitre-attack/attack-stix-data/releases/download/v20.1/enterprise-attack.json","20.1"],["MITRE","ATTACK-v20.1-mobile.json","https://github.com/mitre-attack/attack-stix-data/releases/download/v20.1/mobile-attack.json","20.1"],["MITRE","ATTACK-v20.1-ics.json","https://github.com/mitre-attack/attack-stix-data/releases/download/v20.1/ics-attack.json","20.1"],["MITRE","ATTACK-terms.html","https://attack.mitre.org/resources/terms-of-use/","terms snapshot"],["MITRE","d3fend.json","https://d3fend.mitre.org/ontologies/d3fend.json","current snapshot"],["MITRE","d3fend.ttl","https://d3fend.mitre.org/ontologies/d3fend.ttl","current snapshot"],["MITRE","d3fend-full-mappings.csv","https://d3fend.mitre.org/ontologies/d3fend-full-mappings.csv","current snapshot"],["MITRE","D3FEND-version.html","https://d3fend.mitre.org/version/","version snapshot"],["MITRE","D3FEND-terms.html","https://d3fend.mitre.org/tou/","terms snapshot"],["MITRE","CAPEC-v3.9.zip","https://capec.mitre.org/data/archive/capec_v3.9.zip","3.9"],["MITRE","CAPEC-terms.html","https://capec.mitre.org/about/termsofuse.html","terms snapshot"],["SigmaHQ","sigma_all_rules-r2026-07-01.zip","https://github.com/SigmaHQ/sigma/releases/download/r2026-07-01/sigma_all_rules.zip","r2026-07-01"],["SigmaHQ","sigma-specification-v2.1.0.zip","https://github.com/SigmaHQ/sigma-specification/archive/refs/tags/v2.1.0.zip","2.1.0"],["SigmaHQ","sigma-rules-LICENSE","https://raw.githubusercontent.com/SigmaHQ/sigma/r2026-07-01/LICENSE","r2026-07-01"],["NIST","NIST.SP.800-92r1.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-92r1.ipd.pdf","initial public draft"],["NIST","NIST.SP.800-94.pdf","https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-94.pdf","final 2007"],["US-CISA","best-practices-event-logging-threat-detection-2024.pdf","https://www.ic3.gov/CSA/2024/240822.pdf","2024 joint guidance"],["US-CISA","identifying-mitigating-LOTL-2024.pdf","https://www.cisa.gov/sites/default/files/2024-02/Joint-Guidance-Identifying-and-Mitigating-LOTL_V3508c.pdf","2024 joint guidance"]]''')
+          allowed={'github.com','codeload.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','raw.githubusercontent.com','attack.mitre.org','d3fend.mitre.org','capec.mitre.org','nvlpubs.nist.gov','www.ic3.gov','www.cisa.gov'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=60) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(90*1024*1024+1)
+                  if not data or len(data)>90*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.zip'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                  elif name.endswith('.json'): json.loads(data)
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  elif data.lstrip().startswith(b'<html'): raise ValueError('Unexpected HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          for org in sorted(set(r['publisher'] for r in report)):
+              p=root/org;p.mkdir(exist_ok=True)
+              (p/'download-report.json').write_text(json.dumps([r for r in report if r['publisher']==org],ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-MITRE
+          path: out/MITRE/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SigmaHQ
+          path: out/SigmaHQ/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-NIST
+          path: out/NIST/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-US-CISA
+          path: out/US-CISA/
+          retention-days: 7
