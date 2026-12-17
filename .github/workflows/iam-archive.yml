@@ -1,0 +1,79 @@
+name: IAM archive XIII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/iam-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect official IAM references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,re,xml.etree.ElementTree as ET
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-63A-4.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63A-4.pdf","final 2025"],["NIST","NIST.SP.800-63B-4.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63B-4.pdf","final 2025"],["NIST","NIST.SP.800-63C-4.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63C-4.pdf","final 2025"],["NIST","SP1800-18-PAM-archived-draft.pdf","https://www.nccoe.nist.gov/sites/default/files/legacy-files/fs-pam-nist-sp1800-18-draft.pdf","archived draft; development ceased"],["IETF","rfc6749.txt","https://www.rfc-editor.org/rfc/rfc6749.txt","RFC 6749"],["IETF","rfc6750.txt","https://www.rfc-editor.org/rfc/rfc6750.txt","RFC 6750"],["IETF","rfc7636.txt","https://www.rfc-editor.org/rfc/rfc7636.txt","RFC 7636"],["IETF","rfc9700.txt","https://www.rfc-editor.org/rfc/rfc9700.txt","RFC 9700"],["IETF","rfc7009.txt","https://www.rfc-editor.org/rfc/rfc7009.txt","RFC 7009"],["IETF","rfc7662.txt","https://www.rfc-editor.org/rfc/rfc7662.txt","RFC 7662"],["IETF","rfc8414.txt","https://www.rfc-editor.org/rfc/rfc8414.txt","RFC 8414"],["IETF","rfc8628.txt","https://www.rfc-editor.org/rfc/rfc8628.txt","RFC 8628"],["IETF","rfc8705.txt","https://www.rfc-editor.org/rfc/rfc8705.txt","RFC 8705"],["IETF","rfc9126.txt","https://www.rfc-editor.org/rfc/rfc9126.txt","RFC 9126"],["IETF","rfc9449.txt","https://www.rfc-editor.org/rfc/rfc9449.txt","RFC 9449"],["IETF","rfc9068.txt","https://www.rfc-editor.org/rfc/rfc9068.txt","RFC 9068"],["IETF","rfc7519.txt","https://www.rfc-editor.org/rfc/rfc7519.txt","RFC 7519"],["IETF","rfc7642.txt","https://www.rfc-editor.org/rfc/rfc7642.txt","RFC 7642"],["IETF","rfc7643.txt","https://www.rfc-editor.org/rfc/rfc7643.txt","RFC 7643"],["IETF","rfc7644.txt","https://www.rfc-editor.org/rfc/rfc7644.txt","RFC 7644"],["IETF","rfc9865.txt","https://www.rfc-editor.org/rfc/rfc9865.txt","RFC 9865"],["IETF","rfc9967.txt","https://www.rfc-editor.org/rfc/rfc9967.txt","RFC 9967"],["W3C","webauthn-level3-20260825.html","https://www.w3.org/TR/2026/REC-webauthn-3-20260825/","Recommendation 2026-08-25"],["FIDO","CTAP-2.3-PS-20260226.html","https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html","Proposed Standard 2.3"],["FIDO","CTAP-2.2-PS-20250714.html","https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html","Proposed Standard 2.2"],["FIDO","metadata-statement-3.1.1.html","https://fidoalliance.org/specs/mds/fido-metadata-statement-v3.1.1-ps-20260105.html","Proposed Standard 3.1.1"],["OpenID","openid-connect-core-1_0-errata2.html","https://openid.net/specs/openid-connect-core-1_0-errata2.html","1.0 Errata 2"],["OpenID","openid-connect-discovery-1_0-errata2.html","https://openid.net/specs/openid-connect-discovery-1_0-errata2.html","1.0 Errata 2"],["OpenID","openid-connect-registration-1_0-errata2.html","https://openid.net/specs/openid-connect-registration-1_0-errata2.html","1.0 Errata 2"],["OpenID","fapi-2_0-security-profile.html","https://openid.net/specs/fapi-2_0-security-profile.html","final specification"],["OpenID","fapi-2_0-message-signing.html","https://openid.net/specs/fapi-2_0-message-signing.html","final specification"],["OpenID","openid-connect-rpinitiated-1_0.html","https://openid.net/specs/openid-connect-rpinitiated-1_0.html","final specification"],["OpenID","openid-connect-frontchannel-1_0.html","https://openid.net/specs/openid-connect-frontchannel-1_0.html","final specification"],["OpenID","openid-connect-backchannel-1_0.html","https://openid.net/specs/openid-connect-backchannel-1_0.html","final specification"],["OASIS","saml-core-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf","SAML 2.0"],["OASIS","saml-bindings-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf","SAML 2.0"],["OASIS","saml-profiles-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf","SAML 2.0"],["OASIS","saml-metadata-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf","SAML 2.0"],["OASIS","saml-authn-context-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-authn-context-2.0-os.pdf","SAML 2.0"],["OASIS","saml-conformance-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf","SAML 2.0"],["OASIS","saml-security-2.0-os.pdf","https://docs.oasis-open.org/security/saml/v2.0/saml-security-2.0-os.pdf","SAML 2.0"],["OASIS","saml-schema-assertion-2.0.xsd","https://docs.oasis-open.org/security/saml/v2.0/saml-schema-assertion-2.0.xsd","SAML 2.0"],["OASIS","saml-schema-protocol-2.0.xsd","https://docs.oasis-open.org/security/saml/v2.0/saml-schema-protocol-2.0.xsd","SAML 2.0"],["OASIS","saml-schema-metadata-2.0.xsd","https://docs.oasis-open.org/security/saml/v2.0/saml-schema-metadata-2.0.xsd","SAML 2.0"]]''')
+          allowed={'nvlpubs.nist.gov','www.nccoe.nist.gov','www.rfc-editor.org','rfc-editor.org','www.w3.org','fidoalliance.org','openid.net','docs.oasis-open.org'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=45) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(35*1024*1024+1)
+                  if not data or len(data)>35*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.xsd'):
+                      if not ET.fromstring(data).tag.endswith('}schema'): raise ValueError('Invalid schema')
+                  elif name.endswith('.txt'):
+                      if not re.search(rb'RFC\s+'+name[3:-4].encode()+rb'\b',data[:5000],re.I): raise ValueError('RFC number mismatch')
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower() or b'<title' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          for org in sorted(set(r['publisher'] for r in report)):
+              p=root/org;p.mkdir(exist_ok=True)
+              (p/'download-report.json').write_text(json.dumps([r for r in report if r['publisher']==org],ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-NIST
+          path: out/NIST/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-IETF
+          path: out/IETF/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-W3C
+          path: out/W3C/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-FIDO
+          path: out/FIDO/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-OpenID
+          path: out/OpenID/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XIII-OASIS
+          path: out/OASIS/
+          retention-days: 1
