@@ -1,0 +1,95 @@
+name: IPA private transfer IV
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ipa-private-transfer.yml']
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect public originals without publishing plaintext
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile,subprocess
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin
+          root=pathlib.Path('private');root.mkdir()
+          rows=json.loads('''[["websecurity-v7.pdf","https://www.ipa.go.jp/security/vuln/websecurity/ug65p900000196e2-att/000017316.pdf"],["websecurity-checklist-v7.xlsx","https://www.ipa.go.jp/security/vuln/websecurity/ug65p900000196e2-att/000044403.xlsx"],["secure-sql-2010.pdf","https://www.ipa.go.jp/security/vuln/websecurity/ug65p900000196e2-att/000017320.pdf"],["web-healthcheck-2012.pdf","https://www.ipa.go.jp/security/vuln/websecurity/ug65p900000196e2-att/000017319.pdf"],["ecsite-guideline-2023.pdf","https://www.ipa.go.jp/security/guide/vuln/ps6vr7000000acvt-att/000109337.pdf"],["ecsite-checklist-2023.xlsx","https://www.ipa.go.jp/security/guide/vuln/ps6vr7000000acvt-att/000109335.xlsx"],["product-developer-2026.pdf","https://www.ipa.go.jp/security/guide/vuln/rcu1hd000000a5en-att/guide_for_dev.pdf"],["product-user-2026.pdf","https://www.ipa.go.jp/security/guide/vuln/rcu1hd000000a5en-att/guide_for_usr.pdf"],["security-by-design-2022.pdf","https://www.ipa.go.jp/jinzai/ics/core_human_resource/final_project/2022/ngi93u0000002kef-att/000100451.pdf"],["secure-development-antipattern-2024.pdf","https://www.ipa.go.jp/jinzai/ics/core_human_resource/final_project/2024/f55m8k00000034qn-att/f55m8k00000034ye.pdf"],["sbom-guide-2024.pdf","https://www.ipa.go.jp/jinzai/ics/core_human_resource/final_project/2024/sbn8o10000001y6j-att/sbn8o10000001zcl.pdf"],["secure-programming-2007-index.html","https://www.ipa.go.jp/archive/security/vuln/programming/index.html"],["secure-programming-2007-web-index.html","https://www.ipa.go.jp/archive/security/vuln/programming/web/index.html"],["secure-programming-2007-cc-index.html","https://www.ipa.go.jp/archive/security/vuln/programming/cc/index.html"]]''')
+          def fetch(row):
+              name,url=row
+              r=dict(publisher='IPA',file=name,url=url,status='failed',terms='https://www.ipa.go.jp/publish/faq.html')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=35) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname!='www.ipa.go.jp': raise ValueError('Unexpected origin')
+                      data=resp.read(25*1024*1024+1)
+                  if not data or len(data)>25*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf') and (not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]): raise ValueError('Invalid PDF')
+                  if name.endswith('.xlsx'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if z.testzip() or 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                  if name.endswith('.html') and b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  (root/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool: report=list(pool.map(fetch,rows))
+          class Links(HTMLParser):
+              def __init__(self): super().__init__();self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=='a':
+                      for k,v in attrs:
+                          if k=='href' and v: self.links.append(v)
+          extra=[]
+          for section in ('web','cc'):
+              name='secure-programming-2007-'+section+'-index.html'
+              p=root/name
+              if not p.exists(): continue
+              url='https://www.ipa.go.jp/archive/security/vuln/programming/'+section+'/index.html'
+              prefix=url.rsplit('/',1)[0]+'/'
+              parser=Links();parser.feed(p.read_text(encoding='utf-8',errors='replace'))
+              links=sorted({urljoin(url,l).split('#')[0] for l in parser.links if urljoin(url,l).startswith(prefix) and urljoin(url,l).split('#')[0].endswith('.html') and urljoin(url,l).split('#')[0]!=url})
+              for i,l in enumerate(links[:30],1): extra.append((f'secure-programming-2007-{section}-chapter-{i:02d}.html',l))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool: report.extend(pool.map(fetch,extra))
+          (root/'download-report-ipa.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          with zipfile.ZipFile('private.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in root.iterdir(): z.write(p,p.name)
+          pathlib.Path('recipient.pem').write_text('''-----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUQS0w31CV66E6htT6Xcsq0iJHCRMwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXQVRFTkEgb25lLXRpbWUgdHJhbnNmZXIwHhcNMjYxMjE3
+          MDMxMjI3WhcNMjYxMjE5MDMxMjI3WjAiMSAwHgYDVQQDDBdBVEVOQSBvbmUtdGlt
+          ZSB0cmFuc2ZlcjCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALArTk2I
+          XgE4VEVH3CCH+WyxCuavGB9HaBukKFTKGqzokMjgld15r2WkKN/UUODe2y+cgvvT
+          sR1LE/ynDMCl+04OLsJRE9S9H86H+yLB/rDuKCs+FJtu+0Rowf9xSc491qLbelY5
+          YJ9ID2/sUFMMCVMsbBvCZXF666pBAn8z+W5quLFY3C/ZLiyfV3u76vam0g6WJv8D
+          DsrzAXR4Qao/Apz9SgXP7gOmRJLdx0zhGWxKGsVhweOF/6a7Wgu63xxSmJwudrzL
+          +Pp3nPe6D7J9f2xPnGSAw85yagq18VcxXvmyC2l+cWq/fDuUECkRG1VKhWW7xup/
+          u0ir6XAu263RR+pETJsrXx1mZi/bm3sZVE1+Vc4DakmvR6ZCGkojAXcNihhizOMy
+          b+6OJSiGmFzWc57KjJMNajf1sJEH7mlRA1WY+Yrfxxc2fNhpMziDhjiTYYnpo7IL
+          HaSmI0JeocLAeQI7cSdLz4B299FiFbSM4YQH+kRGhur9zu5SjWLuIga74wIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUiXPTR4u0o1cPohw57CA17q9CILgwHwYDVR0jBBgwFoAU
+          iXPTR4u0o1cPohw57CA17q9CILgwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAVee0OhyivAqc/tlwK8KyEBzuoA5KIqBq7D2coFh0mrkTp4w//T/2
+          fTmEDH7XcGeB5eRKva1SP4wJaggj7qTvNvLeA+NXBNyiIe8Sx3mzNr1CDuXq0BN8
+          G+vUeuaTQVsLllzBCcYAfEL+ZeG+f5hTu1n3jKzQ+q0Z24Lm25SuWbS15+7Ye6LK
+          laUvFgNtzGL/J4aHFTqMLLX0fLz+RAiD2+KPhaBFBgw9wDgi0FMn3FAcZV5+YF3z
+          8a57gsMst5FqYQ6hk2zHrMnKCelVFSh+RRFiwO6lgQVRtIy5jBI0ShjgKTnYi2wf
+          L9HBeBm2nvOBt6jRgJsrxMw9Bs7jZ+SZry8QD7QsZKXC0r72KOAeHU1yqQj4hn0v
+          XgfgKj5etAkq3dSvTZ2hDEEnNJb39vZ6X3iAij2UuBaNIkxLP1fDSm1sLIXKeH8U
+          WGzY5Nh0Oh4LnQKFGasPa4SG+j07GhZMmlo19+d0cFJJemxWVqMUXmeJ5WpQ8Bpv
+          4IFZE4bveALo
+          -----END CERTIFICATE-----\n'''.replace('\n          ','\n'))
+          pathlib.Path('out').mkdir()
+          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-cbc','-in','private.zip','-outform','DER','-out','out/ipa-originals.cms','recipient.pem'],check=True)
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-IPA-encrypted
+          path: out/ipa-originals.cms
+          retention-days: 1
