@@ -1,0 +1,69 @@
+name: Assessment hardening archive XVII
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/assessment-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Collect and validate official primary sources
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile,tarfile,re,xml.etree.ElementTree as ET
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-126r4.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-126r4.pdf","final"],["NIST","NIST.SP.800-126Ar4.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-126Ar4.pdf","final"],["NIST","NIST.SP.800-126r3.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-126r3.pdf","final"],["NIST","NIST.SP.800-126A.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-126A.pdf","final"],["NIST","NIST.SP.800-70r5.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-70r5.pdf","final"],["NIST","NIST.IR.7275r4upd1.pdf","https://csrc.nist.gov/files/pubs/ir/7275/r4/upd1/final/docs/nistir-7275r4_updated-march-2012_clean.pdf","XCCDF 1.2 corrected March 2012"],["NIST","scap-source-data-stream_1.4.xsd","https://csrc.nist.gov/csrc/media/Projects/security-content-automation-protocol/specifications/scap/1_4/scap-source-data-stream_1.4.xsd","SCAP 1.4"],["NIST","scap-constructs_1.4.xsd","https://csrc.nist.gov/csrc/media/projects/Security-Content-Automation-Protocol/specifications/scap/1_4/scap-constructs_1.4.xsd","SCAP 1.4"],["NIST","SCAP-1.4.html","https://csrc.nist.gov/projects/security-content-automation-protocol/scap-releases/scap-1-4","snapshot"],["OVAL","oval_docs-5.12.3.zip","https://github.com/OVAL-Community/OVAL/releases/download/v5.12.3/oval_docs-5.12.3.zip","5.12.3"],["OVAL","schemas-5.12.3.zip","https://github.com/OVAL-Community/OVAL/releases/download/v5.12.3/schemas-5.12.3.zip","5.12.3"],["ComplianceAsCode","scap-security-guide-0.1.83.tar.bz2","https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.tar.bz2","0.1.83"],["ComplianceAsCode","scap-security-guide-0.1.83.tar.bz2.sha512","https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.tar.bz2.sha512","0.1.83"],["OpenSCAP","openscap-1.4.6.tar.gz","https://github.com/OpenSCAP/openscap/releases/download/1.4.6/openscap-1.4.6.tar.gz","1.4.6"],["OpenSCAP","openscap-1.4.6.tar.gz.sha512","https://github.com/OpenSCAP/openscap/releases/download/1.4.6/openscap-1.4.6.tar.gz.sha512","1.4.6"],["NIST","oscal-1.2.3.zip","https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/oscal-1.2.3.zip","1.2.3"],["NIST","oscal-content-v1.6.0-generated-content.zip","https://github.com/usnistgov/oscal-content/releases/download/v1.6.0/generated-content.zip","1.6.0"]]''')
+          allowed={'nvlpubs.nist.gov','csrc.nist.gov','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','codeload.github.com'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=45) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(60*1024*1024+1)
+                  if not data or len(data)>60*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.zip'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                  elif name.endswith(('.tar.gz','.tar.bz2')):
+                      with tarfile.open(fileobj=io.BytesIO(data),mode='r:*') as t:
+                          if not t.getmembers(): raise ValueError('Invalid TAR')
+                  elif name.endswith('.sha512'):
+                      if not re.search(rb'[0-9a-fA-F]{128}',data): raise ValueError('Invalid checksum')
+                  elif name.endswith('.xsd'):
+                      if not ET.fromstring(data).tag.endswith('}schema'): raise ValueError('Invalid XSD')
+                  elif b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          for r in report:
+              if r['file'].endswith('.sha512') and r['status']=='ok':
+                  f=root/r['publisher']/r['file']
+                  target=f.with_suffix('')
+                  if target.exists():
+                      expected=re.search(rb'[0-9a-fA-F]{128}',f.read_bytes()).group().decode().lower()
+                      actual=hashlib.sha512(target.read_bytes()).hexdigest()
+                      match=expected==actual
+                      for x in report:
+                          if x['publisher']==r['publisher'] and x['file']==target.name:
+                              x['official_sha512_verified']=match
+                              if not match: x.update(status='failed',error='Published SHA512 mismatch');target.unlink()
+          (root/'download-report-assessment-XVII.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVII-assessment
+          path: out/
+          retention-days: 1
