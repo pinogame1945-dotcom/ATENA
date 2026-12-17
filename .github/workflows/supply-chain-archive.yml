@@ -1,0 +1,57 @@
+name: Software supply chain archive III
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/supply-chain-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Collect versioned official originals
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["OpenSSF","OSPS-Baseline-v2026.08.28.zip","https://github.com/ossf/security-baseline/archive/refs/tags/v2026.08.28.zip","v2026.08.28","Apache-2.0"],["OpenSSF","Scorecard-v5.7.0-checks.md","https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/docs/checks.md","v5.7.0","Apache-2.0"],["OpenSSF","Scorecard-v5.7.0-probes.md","https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/docs/probes.md","v5.7.0","Apache-2.0"],["OpenSSF","Scorecard-v5.7.0-osps-baseline-coverage.md","https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/docs/osps-baseline-coverage.md","v5.7.0","Apache-2.0"],["OpenSSF","Scorecard-v5.7.0-conformance.md","https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/docs/conformance.md","v5.7.0","Apache-2.0"],["OpenSSF","Scorecard-v5.7.0-LICENSE.txt","https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/LICENSE","v5.7.0","Apache-2.0"],["SLSA","SLSA-v1.2-full.html","https://slsa.dev/spec/v1.2/zonepage","v1.2 approved","Community Specification License 1.0"],["SLSA","LICENSE.md","https://raw.githubusercontent.com/slsa-framework/slsa/e5abc362ba194c88ce50c7953d73773c41609d7d/LICENSE.md","commit e5abc362","Community Specification License 1.0"],["SPDX","SPDX-3.0.1-source.zip","https://github.com/spdx/spdx-spec/archive/refs/tags/3.0.1.zip","3.0.1","upstream LICENSE"],["SPDX","spdx-model-v3.0.1.jsonld","https://github.com/spdx/spdx-spec/releases/download/3.0.1/spdx-model-v3.0.1.jsonld","3.0.1","upstream LICENSE"],["SPDX","SPDX-2.3-source.zip","https://github.com/spdx/spdx-spec/archive/refs/tags/v2.3.zip","2.3 compatibility","upstream LICENSE"],["CycloneDX","CycloneDX-1.7.2-source.zip","https://github.com/CycloneDX/specification/archive/refs/tags/1.7.2.zip","1.7.2 (spec 1.7)","Apache-2.0"],["OpenVEX","OpenVEX-v0.2.0-source.zip","https://github.com/openvex/spec/archive/refs/tags/v0.2.0.zip","v0.2.0","CC0-1.0"],["OASIS","CSAF-2.0-os.pdf","https://docs.oasis-open.org/csaf/csaf/v2.0/os/csaf-v2.0-os.pdf","2.0 OASIS Standard","OASIS notices"],["OASIS","CSAF-2.0-errata01.html","https://docs.oasis-open.org/csaf/csaf/v2.0/errata01/os/csaf-v2.0-errata01-os.html","2.0 Errata 01","OASIS notices"],["OASIS","CSAF-2.0-errata01-schema.json","https://docs.oasis-open.org/csaf/csaf/v2.0/errata01/os/schemas/csaf_json_schema.json","2.0 Errata 01","OASIS notices"],["OASIS","CSAF-2.1-cs01.md","https://docs.oasis-open.org/csaf/csaf/v2.1/cs01/csaf-v2.1-cs01.md","2.1 Committee Specification 01 (not OASIS Standard)","OASIS notices"],["OASIS","CSAF-2.1-cs01-schema.json","https://docs.oasis-open.org/csaf/csaf/v2.1/cs01/schema/csaf.json","2.1 Committee Specification 01","OASIS notices"]]''')
+          allowed={'github.com','codeload.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','raw.githubusercontent.com','slsa.dev','docs.oasis-open.org'}
+          def fetch(row):
+              org,name,url,version,license=row
+              r=dict(publisher=org,file=name,url=url,version=version,license=license,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=70) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(95*1024*1024+1)
+                  if not data or len(data)>95*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith('.zip'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                  elif name.endswith(('.json','.jsonld')): json.loads(data)
+                  elif name.endswith('.html'):
+                      if b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                      if org=='SLSA' and b'Version 1.2' not in data: raise ValueError('Unexpected SLSA version')
+                  else:
+                      data.decode('utf-8-sig')
+                      if data.lstrip().startswith(b'<html'): raise ValueError('Unexpected HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_host=urlparse(final).hostname,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool: report=list(pool.map(fetch,rows))
+          (root/'download-report-supply-chain.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATENA-supply-chain-III
+          path: out/
+          retention-days: 7
