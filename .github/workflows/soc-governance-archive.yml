@@ -1,0 +1,78 @@
+name: SOC governance archive XII supplement
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/soc-governance-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Collect official references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib,io,zipfile
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["MITRE","11-strategies-world-class-csoc-2022.pdf","https://www.mitre.org/sites/default/files/2022-04/11-strategies-of-a-world-class-cybersecurity-operations-center.pdf","2022"],["MITRE","11-strategies-world-class-csoc-highlights.pdf","https://www.mitre.org/sites/default/files/2022-04/11-strategies-world-class-csoc-highlights.pdf","2022"],["ENISA","how-to-set-up-csirt-and-soc.pdf","https://www.enisa.europa.eu/sites/default/files/publications/ENISA%20Report%20-%20How%20to%20setup%20CSIRT%20and%20SOC.pdf","2020"],["SOC-CMM","soc-cmm-242-basic.xlsx","https://www.soc-cmm.com/img/upload/files/62-soc-cmm-242-basic.xlsx","2.4.2"],["SOC-CMM","soc-cmm-242-advanced.xlsx","https://www.soc-cmm.com/img/upload/files/63-soc-cmm-242-advanced.xlsx","2.4.2"],["SOC-CMM","soc-cmm-23-nist-csf-mapping.xlsx","https://www.soc-cmm.com/img/upload/files/6-soc-cmm-23-nist-csf-mapping.xlsx","2.3"],["SOC-CMM","soc-cmm-migration.pdf","https://www.soc-cmm.com/img/upload/files/8-soc-cmm-migration.pdf","2019"],["SOC-CMM","assessment-terms.html","https://www.soc-cmm.com/products/soc-cmm","snapshot"],["SOC-CMM","model.html","https://www.soc-cmm.com/introduction/model","snapshot"],["OCSF","ocsf-schema-1.10.zip","https://github.com/ocsf/ocsf-schema/archive/refs/tags/1.10.zip","1.10"],["OASIS","stix-v2.1-os.pdf","https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.pdf","2.1 OASIS Standard"],["OASIS","stix-v2.1-errata01.pdf","https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.pdf","2.1 Errata 01"],["OASIS","taxii-v2.1-os.pdf","https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.pdf","2.1 OASIS Standard"],["FIRST","cti-curriculum-index.html","https://www.first.org/global/sigs/cti/curriculum/","snapshot"],["FIRST","cti-introduction.html","https://www.first.org/global/sigs/cti/curriculum/introduction","snapshot"],["FIRST","cti-cti-introduction.html","https://www.first.org/global/sigs/cti/curriculum/cti-introduction","snapshot"],["FIRST","cti-methods-methodology.html","https://www.first.org/global/sigs/cti/curriculum/methods-methodology","snapshot"],["FIRST","cti-source-evaluation.html","https://www.first.org/global/sigs/cti/curriculum/source-evaluation","snapshot"],["FIRST","cti-machine-human.html","https://www.first.org/global/sigs/cti/curriculum/machine-human","snapshot"],["FIRST","cti-program.html","https://www.first.org/global/sigs/cti/cti-program","snapshot"],["FIRST","cti-program-resources.html","https://www.first.org/global/sigs/cti/cti-program/resources","snapshot"]]''')
+          allowed={'github.com','codeload.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','www.mitre.org','www.enisa.europa.eu','enisa.europa.eu','www.soc-cmm.com','soc-cmm.com','docs.oasis-open.org','www.first.org'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=60) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(75*1024*1024+1)
+                  if not data or len(data)>75*1024*1024: raise ValueError('Size limit')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif name.endswith(('.zip','.xlsx')):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if not z.namelist() or z.testzip(): raise ValueError('Invalid ZIP')
+                          if name.endswith('.xlsx') and 'xl/workbook.xml' not in z.namelist(): raise ValueError('Invalid XLSX')
+                  elif name.endswith('.html') and b'<html' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          for org in sorted(set(r['publisher'] for r in report)):
+              p=root/org;p.mkdir(exist_ok=True)
+              (p/'download-report.json').write_text(json.dumps([r for r in report if r['publisher']==org],ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-MITRE
+          path: out/MITRE/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-ENISA
+          path: out/ENISA/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-SOC-CMM
+          path: out/SOC-CMM/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-OCSF
+          path: out/OCSF/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-OASIS
+          path: out/OASIS/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XII-SOC-FIRST
+          path: out/FIRST/
+          retention-days: 1
