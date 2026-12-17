@@ -1,0 +1,55 @@
+name: Data security privacy archive XV
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/data-privacy-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect official references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse,urljoin
+          from html.parser import HTMLParser
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.CSWP.40.pdf","https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.40.pdf","Privacy Framework 1.1 final 2026-12-08"],["NIST","NIST.SP.800-122.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-122.pdf","final"],["NIST","NIST.SP.800-188.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-188.pdf","final"],["NIST","NIST.SP.800-209.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-209.pdf","final"],["NIST","NIST.SP.800-209r1.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-209r1.ipd.pdf","initial public draft"],["NIST","NIST.SP.1800-11.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-11.pdf","final"],["NIST","NIST.SP.1800-25.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-25.pdf","final"],["NIST","NIST.SP.1800-26.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-26.pdf","final"],["NIST","NIST.SP.1800-28.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-28.pdf","final"],["NIST","NIST.SP.1800-29.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-29.pdf","final"],["NIST","NIST.SP.1800-39.ipd.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1800-39.ipd.pdf","initial public draft"],["PPC","guidelines-index.html","https://www.ppc.go.jp/personalinfo/legal/","snapshot"],["PPC","guidelines-tsusoku.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_tsusoku/","snapshot"],["PPC","guidelines-offshore.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_offshore/","snapshot"],["PPC","guidelines-thirdparty.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_thirdparty/","snapshot"],["PPC","guidelines-anonymous.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_anonymous/","snapshot"],["PPC","guidelines-administrative.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_administrative/","snapshot"],["PPC","guidelines-nintei.html","https://www.ppc.go.jp/personalinfo/legal/guidelines_nintei/","snapshot"],["PPC","breach-reporting.html","https://www.ppc.go.jp/personalinfo/legal/leakAction/","snapshot"],["PPC","terms.html","https://www.ppc.go.jp/notice/kiyaku/","PDL1.0 site terms"]]''')
+          allowed={'nvlpubs.nist.gov','www.ppc.go.jp'}
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed',terms='https://www.ppc.go.jp/notice/kiyaku/' if org=='PPC' else 'US government; retain third-party notices')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=45) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in allowed: raise ValueError('Unexpected origin')
+                      data=resp.read(70*1024*1024+1)
+                  if len(data)<1000 or len(data)>70*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  elif b'<html' not in data.lower() or b'<title' not in data.lower(): raise ValueError('Invalid HTML')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: report=list(p.map(fetch,rows))
+          for org in sorted(set(r['publisher'] for r in report)):
+              p=root/org;p.mkdir(exist_ok=True)
+              (p/'download-report.json').write_text(json.dumps([r for r in report if r['publisher']==org],ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XV-NIST
+          path: out/NIST/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XV-PPC
+          path: out/PPC/
+          retention-days: 1
