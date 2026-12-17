@@ -1,0 +1,48 @@
+name: Cloud native security archive XVI
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cloud-native-security-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Collect official primary references
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,datetime,hashlib,json,pathlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlparse
+          root=pathlib.Path('out');root.mkdir()
+          rows=json.loads('''[["NIST","NIST.SP.800-190.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf","final"],["NIST","NIST.SP.800-204.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-204.pdf","final"],["NIST","NIST.SP.800-204A.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-204A.pdf","final"],["NIST","NIST.SP.800-204B.pdf","https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-204B.pdf","final"],["Kubernetes","security-checklist.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/security-checklist.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","application-security-checklist.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/application-security-checklist.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","cloud-native-security.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/cloud-native-security.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","pod-security-standards.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/pod-security-standards.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","pod-security-admission.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/pod-security-admission.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","rbac-good-practices.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/rbac-good-practices.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","secrets-good-practices.md","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/content/en/docs/concepts/security/secrets-good-practices.md","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["Kubernetes","LICENSE","https://raw.githubusercontent.com/kubernetes/website/02afdd646ba6ed0ea74fcc304c434bd74be10f78/LICENSE","02afdd646ba6ed0ea74fcc304c434bd74be10f78"],["CNCF","CNCF_cloud-native-security-whitepaper-May2022-v2.pdf","https://raw.githubusercontent.com/cncf/tag-security/5fb87f474808e02e7786d7c5548e65ffc1a6e29e/community/resources/security-whitepaper/v2/CNCF_cloud-native-security-whitepaper-May2022-v2.pdf","5fb87f474808e02e7786d7c5548e65ffc1a6e29e"],["CNCF","CNCF_cloud-native-security-whitepaper-jp-July2023-v2.pdf","https://raw.githubusercontent.com/cncf/tag-security/5fb87f474808e02e7786d7c5548e65ffc1a6e29e/community/resources/security-whitepaper/v2/CNCF_cloud-native-security-whitepaper-jp-July2023-v2.pdf","5fb87f474808e02e7786d7c5548e65ffc1a6e29e"],["CNCF","provenance-implementation.md","https://raw.githubusercontent.com/cncf/tag-security/5fb87f474808e02e7786d7c5548e65ffc1a6e29e/community/resources/provenance-implementation/README.md","5fb87f474808e02e7786d7c5548e65ffc1a6e29e"],["CNCF","LICENSE.md","https://raw.githubusercontent.com/cncf/tag-security/5fb87f474808e02e7786d7c5548e65ffc1a6e29e/LICENSE.md","5fb87f474808e02e7786d7c5548e65ffc1a6e29e"],["Docker","security.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/_index.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","apparmor.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/apparmor.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","seccomp.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/seccomp.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","protect-access.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/protect-access.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","userns-remap.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/userns-remap.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","rootless.md","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/content/manuals/engine/security/rootless/_index.md","02364292fe71d97faf412dd79c5cd19da7432712"],["Docker","LICENSE","https://raw.githubusercontent.com/docker/docs/02364292fe71d97faf412dd79c5cd19da7432712/LICENSE","02364292fe71d97faf412dd79c5cd19da7432712"]]''')
+          def fetch(row):
+              org,name,url,version=row
+              r=dict(publisher=org,file=name,url=url,version=version,status='failed')
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'ATENA-public-research/1.0'}),timeout=40) as resp:
+                      final=resp.geturl()
+                      if urlparse(final).hostname not in ('nvlpubs.nist.gov','raw.githubusercontent.com'): raise ValueError('Unexpected origin')
+                      data=resp.read(40*1024*1024+1)
+                  if not data or len(data)>40*1024*1024: raise ValueError('Unexpected size')
+                  if name.endswith('.pdf'):
+                      if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-4096:]: raise ValueError('Invalid PDF')
+                  else:
+                      s=data.decode('utf-8-sig')
+                      if len(s)<100 or s.lstrip().lower().startswith(('<html','<!doctype html')): raise ValueError('Unexpected text')
+                  p=root/org;p.mkdir(exist_ok=True);(p/name).write_bytes(data)
+                  r.update(status='ok',source_url=final,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),retrieved_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+              except Exception as e: r['error']=str(e)
+              print(r['status'],name,flush=True);return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as p: report=list(p.map(fetch,rows))
+          (root/'download-report-cloud-native-XVI.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATENA-XVI-cloud-native
+          path: out/
+          retention-days: 1
